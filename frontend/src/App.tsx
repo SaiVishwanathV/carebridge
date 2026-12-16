@@ -7,6 +7,7 @@ import type { UserRole } from '@carebridge/shared-types';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { VerifyEmailPage } from './features/auth/VerifyEmailPage';
+import { ForgotResetPasswordPage } from './features/auth/ForgotResetPasswordPage';
 import { LandingMarketplacePage } from './features/marketplace/LandingMarketplacePage';
 import { ProviderProfilePage } from './features/marketplace/ProviderProfilePage';
 import { PatientDashboardPage } from './features/patient/PatientDashboardPage';
@@ -63,6 +64,8 @@ export function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/forgot-password" element={<ForgotResetPasswordPage />} />
+          <Route path="/reset-password" element={<ForgotResetPasswordPage />} />
 
           {/* Patient Portal */}
           <Route

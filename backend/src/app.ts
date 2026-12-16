@@ -37,6 +37,8 @@ export function createApp() {
   app.use('/api/v1/auth/login', rateLimit({ windowSeconds: 60, maxRequests: 10, keyPrefix: 'auth_login' }));
   app.use('/api/v1/auth/register', rateLimit({ windowSeconds: 60, maxRequests: 10, keyPrefix: 'auth_register' }));
   app.use('/api/v1/auth/refresh', rateLimit({ windowSeconds: 60, maxRequests: 30, keyPrefix: 'auth_refresh' }));
+  app.use('/api/v1/auth/forgot-password', rateLimit({ windowSeconds: 60, maxRequests: 5, keyPrefix: 'auth_forgot' }));
+  app.use('/api/v1/auth/reset-password', rateLimit({ windowSeconds: 60, maxRequests: 5, keyPrefix: 'auth_reset' }));
   app.use('/api/v1', rateLimit({ windowSeconds: 60, maxRequests: 120, keyPrefix: 'api_global' }));
 
   // Mount /api/v1 routers

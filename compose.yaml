@@ -78,7 +78,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-rzp_test_placeholder}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-rzp_test_secret_placeholder}
-      SMTP_HOST: ${SMTP_HOST:-host.docker.internal}
+      SMTP_HOST: ${SMTP_HOST:-mailhog}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_SECURE: ${SMTP_SECURE:-false}
       SMTP_IGNORE_TLS: ${SMTP_IGNORE_TLS:-true}
@@ -119,6 +119,16 @@ services:
       - backend
     networks:
       - edge-net
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    networks:
+      - edge-net
+      - data-net
 
 volumes:
   mongodb_data:

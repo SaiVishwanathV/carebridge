@@ -11,7 +11,9 @@ import {
   logoutCurrentSession,
   refreshAuthSession,
   registerUser,
+  requestPasswordReset,
   resendVerificationEmail,
+  resetPassword,
   revokeUserSessions,
   updateCurrentUserProfile,
   verifyOidcCallback,
@@ -188,6 +190,34 @@ authRouter.post(
   requireAuth,
   asyncHandler(async (req, res) => {
     const result = await resendVerificationEmail(req.auth!.userId);
+    res.status(200).json(result);
+  }),
+);
+
+authRouter.post(
+  '/forgot-password',
+  asyncHandler(async (req, res) => {
+    const body = z.object({ email: z.string().email() }).parse(req.body);
+    const result = await requestPasswordReset(body.email, req);
+    res.status(200).json(result);
+  }),
+);
+
+authRouter.post(
+  '/reset-password',
+  asyncHandler(async (req, res) => {
+    const body = z
+      .object({
+        email: z.string().email(),
+        code: z.string().trim().optional(),
+        token: z.string().trim().optional(),
+        newPassword: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+      })
+      .refine((v) => Boolean(v.code || v.token), {
+        message: 'Either code or token is required.',
+      })
+      .parse(req.body);
+    const result = await resetPassword(body, req);
     res.status(200).json(result);
   }),
 );
