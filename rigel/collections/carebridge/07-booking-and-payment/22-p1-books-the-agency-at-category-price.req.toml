@@ -1,0 +1,51 @@
+name = "TC-BOOK-08 · P1 books the agency at category price"
+seq = 22
+method = "POST"
+url = "{{base_url}}/bookings"
+
+[[headers]]
+key = "X-Forwarded-For"
+value = "10.{{oct}}.7.22"
+
+[[headers]]
+key = "Authorization"
+value = "Bearer {{p1b}}"
+
+[body]
+type = "json"
+text = '''
+{"providerType":"AGENCY","agencyId":"{{a1_id}}","serviceCategoryId":"{{cat}}","scheduledStart":"{{t3}}","durationHours":2,"city":"Bengaluru","addressSummary":"1 QA Street","careRecipientName":"QA Recipient"}
+'''
+
+[scripts.tests]
+lang = "python"
+code = '''
+R = rigel.response
+def v(k): return rigel.variables.get(k)
+def save(k, val): rigel.environment.set(k, val)
+def J(): return R.json()
+def mongo(c, f): return rigel.db.find("qa-mongo", c, f)
+def rget(k): return (rigel.db.get("qa-redis", k) or {}).get("value")
+def rttl(k):
+    rows = rigel.db.query("qa-redis", 'SELECT {"op":"ttl","target":"%s"}' % k)
+    rows = rows.get("rows", []) if isinstance(rows, dict) else rows
+    return int(rows[0]["value"])
+def mail(to, subject=None):
+    q = {"to": to}
+    if subject: q["subject"] = subject
+    return rigel.mail.wait_for(q, timeout=8000)
+def check(name, fn):
+    def _():
+        assert fn(), "status %s body %s" % (R.code, R.text()[:300])
+    rigel.test(name, _)
+
+check("HTTP status is 201", lambda: R.code in [201])
+save("g1", J()["id"])
+price = mongo("servicecategories", {"_id": {"$oid": v("cat")}})[0]["basePriceInr"]
+check("category base price used", lambda: J()["serviceRateInr"] == price * 2)
+'''
+
+[validation]
+verifies = ["FR-BOOK-01","FR-BOOK-02"]
+phase = "OQ"
+expected = "P1 books the agency at category price (HTTP 201)"

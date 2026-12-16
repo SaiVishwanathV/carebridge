@@ -34,14 +34,14 @@ export async function isRedisHealthy(): Promise<boolean> {
   }
 }
 
-/** Drops cached marketplace listings so profile and verification changes show at once. */
-export async function invalidateMarketplaceCache(): Promise<void> {
+/** Drops cached platform listings so profile and verification changes show at once. */
+export async function invalidatePlatformCache(): Promise<void> {
   try {
     const client = getRedisClient();
-    const keys = await client.keys('cb:marketplace:providers:*');
+    const keys = await client.keys('cb:platform:providers:*');
     if (keys.length) await client.del(...keys);
   } catch (err) {
-    logger.warn({ err }, 'Failed to invalidate marketplace cache');
+    logger.warn({ err }, 'Failed to invalidate platform cache');
   }
 }
 

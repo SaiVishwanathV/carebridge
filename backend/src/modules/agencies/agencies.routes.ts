@@ -13,7 +13,7 @@ import {
 } from '../../models';
 import { requireAuth } from '../../common/middleware/auth';
 import { requireRole } from '../../common/middleware/rbac';
-import { invalidateMarketplaceCache } from '../../config/redis';
+import { invalidatePlatformCache } from '../../config/redis';
 import { validateBody } from '../../common/middleware/validate';
 import { conflictError, forbiddenError, notFoundError, validationError } from '../../common/errors';
 import { recordAuditEvent } from '../audit/audit.service';
@@ -158,7 +158,7 @@ agenciesRouter.patch(
     }
 
     await agency.save();
-    await invalidateMarketplaceCache();
+    await invalidatePlatformCache();
 
     res.json({
       data: {

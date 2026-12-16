@@ -26,6 +26,9 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   RAZORPAY_KEY_ID: z.string().default('rzp_test_placeholder'),
   RAZORPAY_KEY_SECRET: z.string().default('rzp_test_secret_placeholder'),
+  /** Number of reverse proxies in front of the API. 0 = ignore X-Forwarded-For. */
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  KAFKA_BROKERS: z.string().default('localhost:9092'),
   SMTP_HOST: z.string().default('127.0.0.1'),
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
   SMTP_SECURE: z

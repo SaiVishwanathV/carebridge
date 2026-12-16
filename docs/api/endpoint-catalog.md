@@ -92,12 +92,12 @@ This catalog is derived directly from [`openapi.yaml`](./openapi.yaml) (OpenAPI 
 | `GET` | `/services/categories/{categoryId}` | `getServiceCategory` | Public | None | Standard | `120/min/ip` |
 | `PATCH` | `/services/categories/{categoryId}` | `updateServiceCategory` | Bearer / Cookie | `service:category:write` | Standard | `20/min/user` |
 
-## Marketplace (2 operations)
+## Platform (2 operations)
 
 | Method | Path (`/api/v1/...`) | `operationId` | Auth | Required Permissions | Idempotency | Rate Limit |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/marketplace/providers` | `searchMarketplaceProviders` | Public | None | Standard | `90/min/ip` |
-| `GET` | `/marketplace/compare` | `compareMarketplaceProviders` | Public | None | Standard | `60/min/ip` |
+| `GET` | `/platform/providers` | `searchPlatformProviders` | Public | None | Standard | `90/min/ip` |
+| `GET` | `/platform/compare` | `comparePlatformProviders` | Public | None | Standard | `60/min/ip` |
 
 ## Bookings (10 operations)
 

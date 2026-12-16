@@ -8,8 +8,8 @@ import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { VerifyEmailPage } from './features/auth/VerifyEmailPage';
 import { ForgotResetPasswordPage } from './features/auth/ForgotResetPasswordPage';
-import { LandingMarketplacePage } from './features/marketplace/LandingMarketplacePage';
-import { ProviderProfilePage } from './features/marketplace/ProviderProfilePage';
+import { LandingPlatformPage } from './features/platform/LandingPlatformPage';
+import { ProviderProfilePage } from './features/platform/ProviderProfilePage';
 import { PatientDashboardPage } from './features/patient/PatientDashboardPage';
 import { BookingNewPage } from './features/patient/BookingNewPage';
 import { BookingTrackingPage } from './features/patient/BookingTrackingPage';
@@ -53,10 +53,12 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
-          {/* Public & Marketplace */}
-          <Route path="/" element={<LandingMarketplacePage />} />
-          <Route path="/marketplace" element={<LandingMarketplacePage />} />
-          <Route path="/services" element={<LandingMarketplacePage />} />
+          {/* Public & Platform */}
+          <Route path="/" element={<LandingPlatformPage />} />
+          <Route path="/platform" element={<LandingPlatformPage />} />
+          {/* Old address, kept so bookmarks still work */}
+          <Route path="/marketplace" element={<Navigate to="/platform" replace />} />
+          <Route path="/services" element={<LandingPlatformPage />} />
           <Route path="/nurses/:id" element={<ProviderProfilePage />} />
           <Route path="/agencies/:id" element={<ProviderProfilePage />} />
 
@@ -171,7 +173,7 @@ export function App() {
             }
           />
           {/* Addresses used by the navigation menus and post-login redirect */}
-          <Route path="/agencies" element={<LandingMarketplacePage />} />
+          <Route path="/agencies" element={<LandingPlatformPage />} />
           <Route
             path="/bookings"
             element={

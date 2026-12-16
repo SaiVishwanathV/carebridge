@@ -83,7 +83,7 @@ export function PatientDashboardPage() {
             variant="primary"
             size="md"
             leftIcon={<Search className="h-4 w-4" />}
-            onClick={() => navigate('/marketplace')}
+            onClick={() => navigate('/platform')}
           >
             Find a Verified Nurse
           </Button>
@@ -169,7 +169,7 @@ export function PatientDashboardPage() {
                 : 'Completed or cancelled bookings will appear here for your records.'
             }
             actionLabel="Browse Care Providers"
-            onAction={() => navigate('/marketplace')}
+            onAction={() => navigate('/platform')}
           />
         ) : (
           <div className="space-y-4">

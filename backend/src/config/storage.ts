@@ -3,6 +3,8 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   PutBucketCorsCommand,
+  DeleteObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -90,4 +92,19 @@ export async function createPresignedDownloadUrl(key: string, expiresIn = 300): 
     Key: key,
   });
   return getSignedUrl(presignClient, command, { expiresIn });
+}
+
+/** Size in bytes of a stored object, or null if there is none. */
+export async function getObjectSize(key: string): Promise<number | null> {
+  try {
+    const head = await s3Client.send(new HeadObjectCommand({ Bucket: env.RUSTFS_BUCKET, Key: key }));
+    return head.ContentLength ?? 0;
+  } catch (err) {
+    if ((err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return null;
+    throw err;
+  }
+}
+
+export async function deleteObject(key: string): Promise<void> {
+  await s3Client.send(new DeleteObjectCommand({ Bucket: env.RUSTFS_BUCKET, Key: key }));
 }

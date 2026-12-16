@@ -1,5 +1,7 @@
 # Error Conventions (RFC 9457 Problem Details)
 
+> The current list of error codes is in [../error-codes.md](../error-codes.md). Where this page differs, that list is correct.
+
 All error responses across `/api/v1` conform to **RFC 9457 (Problem Details for HTTP APIs)** with `Content-Type: application/problem+json`.
 
 ---
@@ -51,15 +53,15 @@ Every `4xx` and `5xx` response returns a JSON object with the following fields:
 | `401 Unauthorized` | `AUTH_TOKEN_INVALID` | `/errors/auth-token-invalid` | Access token is malformed, expired, or signature verification failed. |
 | `401 Unauthorized` | `AUTH_INVALID_CREDENTIALS` | `/errors/auth-invalid-credentials` | Incorrect email/username or password (generic to prevent enumeration). |
 | `401 Unauthorized` | `AUTH_REFRESH_REUSE_DETECTED` | `/errors/auth-refresh-reuse` | Rotated refresh token was reused; entire session family revoked. |
-| `403 Forbidden` | `FORBIDDEN_INSUFFICIENT_PERMISSIONS` | `/errors/forbidden` | Authenticated user lacks required RBAC permission (`x-required-permissions`). |
+| `403 Forbidden` | `FORBIDDEN_INSUFFICIENT_PERMISSIONS` | `/errors/forbidden-insufficient-permissions` | Authenticated user lacks required RBAC permission (`x-required-permissions`). |
 | `403 Forbidden` | `FORBIDDEN_RESOURCE_OWNERSHIP` | `/errors/forbidden-ownership` | User attempts to access/mutate another user's or agency's resource. |
 | `403 Forbidden` | `ACCOUNT_SUSPENDED` | `/errors/account-suspended` | User account is suspended or deactivated by an administrator. |
 | `403 Forbidden` | `VERIFICATION_REQUIRED` | `/errors/verification-required` | Nurse/agency must be `VERIFIED` before performing this action. |
-| `404 Not Found` | `RESOURCE_NOT_FOUND` | `/errors/not-found` | Requested entity ID does not exist (or is hidden due to tenant isolation). |
-| `409 Conflict` | `RESOURCE_CONFLICT` | `/errors/conflict` | Duplicate unique field (e.g., email, username, license number). |
+| `404 Not Found` | `RESOURCE_NOT_FOUND` | `/errors/resource-not-found` | Requested entity ID does not exist (or is hidden due to tenant isolation). |
+| `409 Conflict` | `RESOURCE_CONFLICT` | `/errors/resource-conflict` | Duplicate unique field (e.g., email, username, license number). |
 | `409 Conflict` | `INVALID_STATE_TRANSITION` | `/errors/invalid-state-transition` | Booking, payment, or verification status cannot transition to the requested state. |
 | `409 Conflict` | `IDEMPOTENCY_CONFLICT` | `/errors/idempotency-conflict` | Same `Idempotency-Key` reused with a different request payload, or request is still in-flight. |
-| `429 Too Many Requests` | `RATE_LIMIT_EXCEEDED` | `/errors/rate-limit-exceeded` | Client exceeded sliding-window rate limit. Includes `Retry-After` header. |
+| `429 Too Many Requests` | `RATE_LIMITED` | `/errors/rate-limited` | Client exceeded sliding-window rate limit. Includes `Retry-After` header. |
 | `500 Internal Server Error` | `INTERNAL_SERVER_ERROR` | `/errors/internal-server-error` | Unexpected unhandled server error. Details are logged internally with `requestId` and never leaked. |
 
 ---
@@ -93,12 +95,12 @@ Every `4xx` and `5xx` response returns a JSON object with the following fields:
 
 ```json
 {
-  "type": "https://api.carebridge.local/errors/rate-limit-exceeded",
+  "type": "https://api.carebridge.local/errors/rate-limited",
   "title": "Too Many Requests",
   "status": 429,
   "detail": "Rate limit exceeded. Retry after 42 seconds.",
   "instance": "/api/v1/auth/login",
-  "code": "RATE_LIMIT_EXCEEDED",
+  "code": "RATE_LIMITED",
   "requestId": "req_01JFC8Z9A1B2C3D4E5F6G7H8J9",
   "timestamp": "2026-12-16T19:16:00.000Z"
 }

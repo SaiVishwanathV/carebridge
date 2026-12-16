@@ -11,10 +11,6 @@ interface RateLimitOptions {
 const memoryBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
@@ -57,13 +53,7 @@ export function rateLimit(opts: RateLimitOptions) {
     if (currentCount > opts.maxRequests) {
       res.setHeader('Retry-After', String(ttlSeconds));
       next(
-        new AppError({
-          status: 429,
-          code: 'RATE_LIMIT_EXCEEDED',
-          typeSuffix: '/errors/rate-limit-exceeded',
-          title: 'Too Many Requests',
-          detail: `Rate limit exceeded. Retry after ${ttlSeconds} seconds.`,
-        })
+        new AppError('RATE_LIMITED', `Rate limit exceeded. Retry after ${ttlSeconds} seconds.`)
       );
       return;
     }

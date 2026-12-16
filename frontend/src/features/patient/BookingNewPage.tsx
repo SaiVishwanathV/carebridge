@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -16,6 +16,9 @@ import { TopNavBar } from '../../components/layout/TopNavBar';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
+import { SlotPicker } from './SlotPicker';
+import type { Availability } from './slots';
 import { ErrorBanner, LoadingSkeleton } from '../../components/ui/StateViews';
 
 const bookingSchema = z.object({
@@ -42,15 +45,6 @@ interface ProviderRateResponse {
   city?: string;
   hourlyRateInr?: number;
   startingRateInr?: number;
-}
-
-function getDefaultStartDateTime(): string {
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  tomorrow.setMinutes(0, 0, 0);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(
-    tomorrow.getDate()
-  )}T${pad(tomorrow.getHours())}:${pad(tomorrow.getMinutes())}`;
 }
 
 export function BookingNewPage() {
@@ -90,6 +84,14 @@ export function BookingNewPage() {
     },
   });
 
+  const availabilityQuery = useQuery({
+    queryKey: ['nurse-availability', providerId],
+    enabled: Boolean(providerId) && providerType === 'INDEPENDENT_NURSE',
+    // Refreshed while the form is open, so times other patients take disappear.
+    refetchInterval: 15_000,
+    queryFn: async () => (await apiClient.get<Availability>('/bookings/availability', { params: { nurseId: providerId } })).data,
+  });
+
   const {
     register,
     handleSubmit,
@@ -100,7 +102,7 @@ export function BookingNewPage() {
     resolver: zodResolver(bookingSchema),
     defaultValues: {
       serviceCategoryId: preselectedCategoryId,
-      scheduledStart: getDefaultStartDateTime(),
+      scheduledStart: '',
       durationHours: 4,
       city: '',
       addressSummary: '',
@@ -112,6 +114,11 @@ export function BookingNewPage() {
   const categories = categoriesQuery.data ?? [];
   const selectedCategoryId = watch('serviceCategoryId');
   const durationHours = Number(watch('durationHours')) || 0;
+  const scheduledStart = watch('scheduledStart');
+  const setStart = useCallback(
+    (value: string) => setValue('scheduledStart', value, { shouldValidate: Boolean(value) }),
+    [setValue]
+  );
 
   useEffect(() => {
     if (!selectedCategoryId && categories.length > 0) {
@@ -150,7 +157,7 @@ export function BookingNewPage() {
   const onSubmit = async (values: BookingFormValues) => {
     setSubmitError(null);
     if (!providerId) {
-      setSubmitError('Please select a nurse or agency from the marketplace before booking.');
+      setSubmitError('Please select a nurse or agency from the platform before booking.');
       return;
     }
 
@@ -181,7 +188,9 @@ export function BookingNewPage() {
 
       navigate(`/bookings/${res.data.id}`, { replace: true });
     } catch (err) {
-      setSubmitError(parseProblemDetails(err));
+      const problem = parseProblemDetails(err);
+      setSubmitError(problem);
+      if (problem.code === 'BOOKING_SLOT_UNAVAILABLE') await availabilityQuery.refetch();
     }
   };
 
@@ -192,11 +201,11 @@ export function BookingNewPage() {
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
         <div className="mb-6">
           <Link
-            to="/marketplace"
+            to="/platform"
             className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-[#0E8492]"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Marketplace</span>
+            <span>Back to Platform</span>
           </Link>
           <h1 className="mt-2 font-display text-2xl sm:text-3xl font-bold text-slate-900">
             Schedule Home Nursing Shift
@@ -211,7 +220,7 @@ export function BookingNewPage() {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Booking Form */}
-            <div className="lg:col-span-8">
+            <div className="min-w-0 lg:col-span-8">
               <Card>
                 {submitError && (
                   <ErrorBanner
@@ -222,51 +231,47 @@ export function BookingNewPage() {
                 )}
 
                 <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
-                  <div>
-                    <label
-                      htmlFor="serviceCategoryId"
-                      className="block text-sm font-medium text-slate-800 mb-1.5"
-                    >
-                      Service Category <span className="text-red-700">*</span>
-                    </label>
-                    <select
-                      id="serviceCategoryId"
-                      className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 focus:border-[#0E8492] focus:outline-none focus:ring-2 focus:ring-[#0E8492]/25"
-                      {...register('serviceCategoryId')}
-                    >
-                      <option value="">Select a nursing service</option>
-                      {categories.map((cat) => (
-                        <option key={cat.id} value={cat.id}>
-                          {cat.name} (Base ₹{cat.basePriceInr}/hr)
-                        </option>
-                      ))}
-                    </select>
-                    {errors.serviceCategoryId && (
-                      <p className="mt-1.5 text-xs font-medium text-red-700">
-                        {errors.serviceCategoryId.message}
-                      </p>
-                    )}
-                  </div>
+                  <Select
+                    label="Service Category"
+                    required
+                    placeholder="Select a nursing service"
+                    value={selectedCategoryId}
+                    onChange={(value) => setValue('serviceCategoryId', value, { shouldValidate: true })}
+                    error={errors.serviceCategoryId?.message}
+                    options={categories.map((cat) => ({
+                      value: cat.id,
+                      label: cat.name,
+                      description: cat.description,
+                      hint: `₹${cat.basePriceInr.toLocaleString('en-IN')}/hr base`,
+                    }))}
+                  />
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <Input
-                      label="Shift Start Date & Time"
-                      type="datetime-local"
-                      required
+                  <Input
+                    label="Shift Duration (Hours)"
+                    type="number"
+                    min={1}
+                    max={24}
+                    required
+                    error={errors.durationHours?.message}
+                    {...register('durationHours')}
+                  />
+
+                  {availabilityQuery.data?.isAvailable === false && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                      This nurse has marked themselves as not taking new work. A request may be declined.
+                    </p>
+                  )}
+                  {availabilityQuery.isLoading ? (
+                    <LoadingSkeleton variant="text" count={3} />
+                  ) : (
+                    <SlotPicker
+                      value={scheduledStart}
+                      onChange={setStart}
+                      durationHours={durationHours}
+                      availability={availabilityQuery.data}
                       error={errors.scheduledStart?.message}
-                      {...register('scheduledStart')}
                     />
-
-                    <Input
-                      label="Shift Duration (Hours)"
-                      type="number"
-                      min={1}
-                      max={24}
-                      required
-                      error={errors.durationHours?.message}
-                      {...register('durationHours')}
-                    />
-                  </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Input

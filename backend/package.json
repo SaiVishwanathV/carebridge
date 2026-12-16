@@ -7,6 +7,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node dist/server.js",
+    "worker": "node dist/worker.js",
+    "dev:worker": "tsx watch src/worker.ts",
     "seed": "tsx src/db/seed/seed.ts",
     "test": "vitest run",
     "lint": "tsc --noEmit -p tsconfig.json"
@@ -23,6 +25,7 @@
     "helmet": "^8.0.0",
     "ioredis": "^5.4.2",
     "jsonwebtoken": "^9.0.2",
+    "kafkajs": "^2.2.4",
     "mongoose": "^8.9.2",
     "nodemailer": "^10.6.7",
     "pino": "^9.6.0",

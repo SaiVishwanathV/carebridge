@@ -26,13 +26,7 @@ async function readCount(key: string): Promise<number> {
 export async function assertLoginAllowed(ip: string, identifier: string): Promise<void> {
   for (const [key, max] of keys(ip, identifier)) {
     if ((await readCount(key)) >= max) {
-      throw new AppError({
-        status: 429,
-        code: 'RATE_LIMITED',
-        typeSuffix: '/errors/rate-limited',
-        title: 'Too Many Requests',
-        detail: 'Too many failed sign-in attempts. Please try again in 15 minutes.',
-      });
+      throw new AppError('RATE_LIMITED', 'Too many failed sign-in attempts. Please try again in 15 minutes.');
     }
   }
 }

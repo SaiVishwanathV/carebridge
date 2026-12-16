@@ -1,0 +1,297 @@
+name = "local"
+
+[[variables]]
+key = "base_url"
+value = "http://127.0.0.1:4100/api/v1"
+description = "Isolated QA backend (own database, Redis db 1, mail to Rigel)"
+
+[[variables]]
+key = "live_url"
+value = ""
+description = "Public site; only health, headers and demo-account checks use it"
+
+[[variables]]
+key = "admin_password"
+value = ""
+secret = true
+
+[[variables]]
+key = "demo_patient_password"
+value = ""
+secret = true
+
+[[variables]]
+key = "demo_nurse_password"
+value = ""
+secret = true
+
+[[variables]]
+key = "demo_agency_password"
+value = ""
+secret = true
+
+# Run values: set by the tests while they run; keep these empty.
+
+[[variables]]
+key = "p1_email"
+value = ""
+
+[[variables]]
+key = "p1_code"
+value = ""
+
+[[variables]]
+key = "p1_token"
+value = ""
+
+[[variables]]
+key = "p1_profile"
+value = ""
+
+[[variables]]
+key = "x1_email"
+value = ""
+
+[[variables]]
+key = "p2_email"
+value = ""
+
+[[variables]]
+key = "p2_code"
+value = ""
+
+[[variables]]
+key = "a1_email"
+value = ""
+
+[[variables]]
+key = "a1_token"
+value = ""
+
+[[variables]]
+key = "r1_email"
+value = ""
+
+[[variables]]
+key = "r2_email"
+value = ""
+
+[[variables]]
+key = "r1_pw"
+value = ""
+
+[[variables]]
+key = "admin"
+value = ""
+
+[[variables]]
+key = "r1_id"
+value = ""
+
+[[variables]]
+key = "a1_id"
+value = ""
+
+[[variables]]
+key = "p2_uid"
+value = ""
+
+[[variables]]
+key = "p2_token"
+value = ""
+
+[[variables]]
+key = "admin_uid"
+value = ""
+
+[[variables]]
+key = "n1_uid"
+value = ""
+
+[[variables]]
+key = "p1_reset"
+value = ""
+
+[[variables]]
+key = "p1_uid"
+value = ""
+
+[[variables]]
+key = "x1_uid"
+value = ""
+
+[[variables]]
+key = "a1_uid"
+value = ""
+
+[[variables]]
+key = "r1_token"
+value = ""
+
+[[variables]]
+key = "x1_vtoken"
+value = ""
+
+[[variables]]
+key = "x1_rtoken"
+value = ""
+
+[[variables]]
+key = "old"
+value = ""
+
+[[variables]]
+key = "old_cookie"
+value = ""
+
+[[variables]]
+key = "out"
+value = ""
+
+[[variables]]
+key = "d1"
+value = ""
+
+[[variables]]
+key = "d2"
+value = ""
+
+[[variables]]
+key = "s1"
+value = ""
+
+[[variables]]
+key = "x1_token"
+value = ""
+
+[[variables]]
+key = "x1_cookie"
+value = ""
+
+[[variables]]
+key = "x1_code"
+value = ""
+
+[[variables]]
+key = "oct"
+value = ""
+
+[[variables]]
+key = "pw"
+value = ""
+
+[[variables]]
+key = "run"
+value = ""
+
+[[variables]]
+key = "s1_cookie"
+value = ""
+
+[[variables]]
+key = "p2_reset"
+value = ""
+
+[[variables]]
+key = "pw2"
+value = ""
+
+[[variables]]
+key = "s2_cookie"
+value = ""
+
+[[variables]]
+key = "a1_code"
+value = ""
+
+[[variables]]
+key = "n1_token"
+value = ""
+
+[[variables]]
+key = "n1_id"
+value = ""
+
+[[variables]]
+key = "upload_url"
+value = ""
+
+[[variables]]
+key = "cat"
+value = ""
+
+[[variables]]
+key = "doc_id"
+value = ""
+
+[[variables]]
+key = "p1b"
+value = ""
+
+[[variables]]
+key = "object_key"
+value = ""
+
+[[variables]]
+key = "n1_email"
+value = ""
+
+[[variables]]
+key = "n1_code"
+value = ""
+
+[[variables]]
+key = "g1"
+value = ""
+
+[[variables]]
+key = "b1"
+value = ""
+
+[[variables]]
+key = "b3"
+value = ""
+
+[[variables]]
+key = "r2_id"
+value = ""
+
+[[variables]]
+key = "t3"
+value = ""
+
+[[variables]]
+key = "t2"
+value = ""
+
+[[variables]]
+key = "past"
+value = ""
+
+[[variables]]
+key = "t1"
+value = ""
+
+[[variables]]
+key = "t1_overlap"
+value = ""
+
+[[variables]]
+key = "g2"
+value = ""
+
+[[variables]]
+key = "b2"
+value = ""
+
+[[variables]]
+key = "t1_after"
+value = ""
+
+[[variables]]
+key = "order"
+value = ""
+
+[[variables]]
+key = "qcat"
+value = ""

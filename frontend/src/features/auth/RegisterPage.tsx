@@ -115,7 +115,7 @@ export function RegisterPage() {
 
       const { user, accessToken } = response.data;
       setAuth(user, accessToken);
-      navigate(getOnboardingRoute(user.role), { replace: true });
+      navigate('/verify-email', { replace: true, state: { next: getOnboardingRoute(user.role) } });
     } catch (err) {
       const problem = parseProblemDetails(err);
       if (problem.errors) {
@@ -157,7 +157,7 @@ export function RegisterPage() {
             </span>
 
             <h1 className="mt-5 font-display text-3xl sm:text-4xl font-bold leading-tight tracking-tight">
-              Join India&apos;s verified home nursing marketplace.
+              Join India&apos;s verified home nursing platform.
             </h1>
 
             <p className="mt-4 text-sm sm:text-base text-teal-50/90 leading-relaxed">

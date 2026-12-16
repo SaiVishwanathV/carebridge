@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: CareBridge Home Healthcare Nurse Marketplace API
+  title: CareBridge Home Nursing Care Platform API
   version: 1.0.0
   description: |
-    Authoritative OpenAPI 3.1.0 contract for the CareBridge Home Healthcare Nurse Marketplace platform.
+    Authoritative OpenAPI 3.1.0 contract for the CareBridge Home Nursing Care Platform platform.
     All endpoints are served under `/api/v1` and enforce:
     - Dual authentication support: JWT Bearer (`bearerAuth`) and HTTP-only session cookies (`cookieAuth`).
     - Role-Based Access Control (RBAC) and resource-level ownership checks (`x-required-permissions`).
@@ -36,7 +36,7 @@ tags:
     description: Healthcare agency onboarding, staff, nurses, and service offerings.
   - name: Services
     description: Standardized home-healthcare service categories.
-  - name: Marketplace
+  - name: Platform
     description: Public discovery, filtering, sorting, and comparison of nurses and agencies.
   - name: Bookings
     description: End-to-end care booking lifecycle and state transitions.
@@ -1184,7 +1184,7 @@ paths:
     get:
       operationId: getPublicNurseProfile
       summary: Get public nurse profile
-      description: Returns public marketplace profile for a verified nurse (redacts private license/PII).
+      description: Returns public platform profile for a verified nurse (redacts private license/PII).
       tags: [Nurses]
       security: []
       x-required-permissions: []
@@ -1479,7 +1479,7 @@ paths:
     get:
       operationId: getPublicAgencyProfile
       summary: Get public agency profile
-      description: Returns public marketplace profile for a verified healthcare agency.
+      description: Returns public platform profile for a verified healthcare agency.
       tags: [Agencies]
       security: []
       x-required-permissions: []
@@ -1625,14 +1625,14 @@ paths:
         '500': { $ref: '#/components/responses/InternalServerError' }
 
   # ============================================================================
-  # 8. MARKETPLACE
+  # 8. PLATFORM
   # ============================================================================
-  /marketplace/providers:
+  /platform/providers:
     get:
-      operationId: searchMarketplaceProviders
+      operationId: searchPlatformProviders
       summary: Search and filter verified nurses and agencies
-      description: Public marketplace search supporting location, specialization, qualification, experience, price range, availability, and sorting.
-      tags: [Marketplace]
+      description: Public platform search supporting location, specialization, qualification, experience, price range, availability, and sorting.
+      tags: [Platform]
       security: []
       x-required-permissions: []
       x-rate-limit: "90/min/ip"
@@ -1682,7 +1682,7 @@ paths:
             default: -rating
       responses:
         '200':
-          description: Paginated marketplace providers
+          description: Paginated platform providers
           content:
             application/json:
               schema:
@@ -1695,12 +1695,12 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalServerError' }
 
-  /marketplace/compare:
+  /platform/compare:
     get:
-      operationId: compareMarketplaceProviders
+      operationId: comparePlatformProviders
       summary: Compare up to 4 providers side-by-side
       description: Returns normalized comparison matrix of qualifications, ratings, hourly rates, and service coverage for 2-4 provider IDs.
-      tags: [Marketplace]
+      tags: [Platform]
       security: []
       x-required-permissions: []
       x-rate-limit: "60/min/ip"
@@ -3392,7 +3392,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
           example:
-            type: https://api.carebridge.local/errors/forbidden
+            type: https://api.carebridge.local/errors/forbidden-insufficient-permissions
             title: Forbidden
             status: 403
             detail: Caller lacks required permission for this operation.
@@ -3407,7 +3407,7 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
           example:
-            type: https://api.carebridge.local/errors/not-found
+            type: https://api.carebridge.local/errors/resource-not-found
             title: Resource Not Found
             status: 404
             detail: The requested resource was not found.
@@ -3442,12 +3442,12 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
           example:
-            type: https://api.carebridge.local/errors/rate-limit-exceeded
+            type: https://api.carebridge.local/errors/rate-limited
             title: Too Many Requests
             status: 429
             detail: Rate limit exceeded. Retry after 42 seconds.
             instance: /api/v1/auth/login
-            code: RATE_LIMIT_EXCEEDED
+            code: RATE_LIMITED
             requestId: req_01JFC8Z2K9M4P7Q3R8S1T2V4W5
             timestamp: "2026-12-16T19:15:00.000Z"
     InternalServerError:
@@ -4332,7 +4332,7 @@ components:
         meta:
           $ref: '#/components/schemas/ResponseMeta'
 
-    # --- Services & Marketplace ---
+    # --- Services & Platform ---
     ServiceCategory:
       type: object
       required: [id, slug, name, description, requiredQualifications, minHourlyRateMinor, active]

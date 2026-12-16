@@ -1,0 +1,48 @@
+name = "TC-AUTH-09 · Sign in and capture refresh cookie"
+seq = 1
+method = "POST"
+url = "{{base_url}}/auth/login"
+
+[[headers]]
+key = "X-Forwarded-For"
+value = "10.{{oct}}.3.1"
+
+[body]
+type = "json"
+text = '''
+{"identifier":"{{p1_email}}","password":"{{pw}}"}
+'''
+
+[scripts.tests]
+lang = "python"
+code = '''
+R = rigel.response
+def v(k): return rigel.variables.get(k)
+def save(k, val): rigel.environment.set(k, val)
+def J(): return R.json()
+def mongo(c, f): return rigel.db.find("qa-mongo", c, f)
+def rget(k): return (rigel.db.get("qa-redis", k) or {}).get("value")
+def rttl(k):
+    rows = rigel.db.query("qa-redis", 'SELECT {"op":"ttl","target":"%s"}' % k)
+    rows = rows.get("rows", []) if isinstance(rows, dict) else rows
+    return int(rows[0]["value"])
+def mail(to, subject=None):
+    q = {"to": to}
+    if subject: q["subject"] = subject
+    return rigel.mail.wait_for(q, timeout=8000)
+def check(name, fn):
+    def _():
+        assert fn(), "status %s body %s" % (R.code, R.text()[:300])
+    rigel.test(name, _)
+
+check("HTTP status is 200", lambda: R.code in [200])
+save("s1", J()["accessToken"])
+save("s1_cookie", R.headers.get("set-cookie").split(";")[0])
+c = R.headers.get("set-cookie")
+check("cookie is HttpOnly, Secure, SameSite=Lax", lambda: all(x in c for x in ["HttpOnly", "Secure", "SameSite=Lax"]))
+'''
+
+[validation]
+verifies = ["FR-AUTH-05"]
+phase = "OQ"
+expected = "Sign in and capture refresh cookie (HTTP 200)"

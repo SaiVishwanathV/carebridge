@@ -1,0 +1,50 @@
+name = "TC-SVC-01 · Admin creates a category"
+seq = 1
+method = "POST"
+url = "{{base_url}}/services/categories"
+
+[[headers]]
+key = "X-Forwarded-For"
+value = "10.{{oct}}.6.1"
+
+[[headers]]
+key = "Authorization"
+value = "Bearer {{admin}}"
+
+[body]
+type = "json"
+text = '''
+{"slug":"{{run}}-svc","name":"QA {{run}}","description":"QA only","basePriceInr":500,"minPriceInr":400,"maxPriceInr":600}
+'''
+
+[scripts.tests]
+lang = "python"
+code = '''
+R = rigel.response
+def v(k): return rigel.variables.get(k)
+def save(k, val): rigel.environment.set(k, val)
+def J(): return R.json()
+def mongo(c, f): return rigel.db.find("qa-mongo", c, f)
+def rget(k): return (rigel.db.get("qa-redis", k) or {}).get("value")
+def rttl(k):
+    rows = rigel.db.query("qa-redis", 'SELECT {"op":"ttl","target":"%s"}' % k)
+    rows = rows.get("rows", []) if isinstance(rows, dict) else rows
+    return int(rows[0]["value"])
+def mail(to, subject=None):
+    q = {"to": to}
+    if subject: q["subject"] = subject
+    return rigel.mail.wait_for(q, timeout=8000)
+def check(name, fn):
+    def _():
+        assert fn(), "status %s body %s" % (R.code, R.text()[:300])
+    rigel.test(name, _)
+
+check("HTTP status is 201", lambda: R.code in [201])
+save("qcat", J()["data"]["id"])
+check("Redis category cache cleared", lambda: rget("cb:services:categories") is None)
+'''
+
+[validation]
+verifies = ["FR-SVC-01"]
+phase = "OQ"
+expected = "Admin creates a category (HTTP 201)"

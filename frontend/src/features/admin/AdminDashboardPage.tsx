@@ -308,7 +308,7 @@ export function AdminDashboardPage() {
         </section>
 
         {/* Pending Nurse & Agency Verification Queue */}
-        <section id="verifications" aria-label="Pending verification queue">
+        <section id="verifications" className="scroll-mt-20" aria-label="Pending verification queue">
           <Card>
             <CardHeader className="flex-col sm:flex-row sm:items-center">
               <div>
@@ -317,7 +317,7 @@ export function AdminDashboardPage() {
                   <span>Verification Queue</span>
                 </CardTitle>
                 <CardDescription>
-                  Review submitted nursing licenses and agency registrations before marketplace activation.
+                  Review submitted nursing licenses and agency registrations before platform activation.
                 </CardDescription>
               </div>
 

@@ -7,6 +7,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { env } from '../../config/env';
 import { getRedisClient } from '../../config/redis';
 import { sendMail } from '../../config/mailer';
+import { escapeHtml } from '../../common/escapeHtml';
+import { allowCodeGuess, allowNewCode, resetCodeGuesses } from './codeLimits';
 import { logger } from '../../common/logger';
 import {
   conflictError,
@@ -67,10 +69,6 @@ export function parseDurationToSeconds(expr: string, fallbackSeconds = 900): num
 }
 
 export function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
@@ -330,7 +328,7 @@ export async function loginUser(
 ): Promise<AuthTokenResponse> {
   const normalizedIdentifier = input.identifier.trim().toLowerCase();
 
-  const throttleIp = req.ip ?? 'unknown';
+  const throttleIp = getClientIp(req);
   await assertLoginAllowed(throttleIp, normalizedIdentifier);
 
   const user = await UserModel.findOne({
@@ -373,28 +371,10 @@ export async function loginUser(
     throw forbiddenError('AUTH_ACCOUNT_DEACTIVATED', 'Your account has been deactivated.');
   }
 
-  if (user.lockedUntil && user.lockedUntil > new Date()) {
-    await emitSecurityEvent({
-      userId: user._id,
-      email: user.email,
-      eventType: 'LOGIN_BLOCKED_LOCKED',
-      req,
-      success: false,
-      detail: 'Login attempt during temporary brute-force lockout',
-    });
-    throw forbiddenError(
-      'AUTH_ACCOUNT_LOCKED',
-      'Too many failed login attempts. Please try again in 15 minutes.'
-    );
-  }
-
   const passwordValid = await bcrypt.compare(input.password, user.passwordHash);
   if (!passwordValid) {
     await recordLoginFailure(throttleIp, normalizedIdentifier);
     user.failedLoginAttempts += 1;
-    if (user.failedLoginAttempts >= 5) {
-      user.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
-    }
     await user.save();
 
     await emitSecurityEvent({
@@ -848,6 +828,7 @@ export async function sendVerificationEmail(user: UserDocument): Promise<void> {
   };
 
   const key = `cb:email_verify:${user.email.toLowerCase()}`;
+  await resetCodeGuesses(key);
   try {
     const redis = getRedisClient();
     if (redis.status === 'ready') {
@@ -863,10 +844,10 @@ export async function sendVerificationEmail(user: UserDocument): Promise<void> {
   await sendMail({
     to: user.email,
     subject: 'Verify your CareBridge account',
-    text: `Welcome to CareBridge, ${user.fullName}!\n\nYour verification code is: ${code}\nOr verify using this link: ${verifyUrl}`,
+    text: `Welcome to CareBridge!\n\nYour verification code is: ${code}\nOr verify using this link: ${verifyUrl}`,
     html: `<div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
       <h2 style="color:#0E8492;margin-top:0;">Verify your CareBridge email</h2>
-      <p>Hi ${user.fullName},</p>
+      <p>Hi ${escapeHtml(user.fullName)},</p>
       <p>Use the 6-digit verification code below to confirm your email address:</p>
       <p style="font-size:28px;font-weight:700;letter-spacing:4px;color:#0F172A;background:#F8FAFC;padding:12px 16px;border-radius:8px;display:inline-block;">${code}</p>
       <p>Or click the button below:</p>
@@ -902,6 +883,10 @@ export async function verifyUserEmail(
 
   if (!record || record.expiresAt < Date.now()) {
     throw unauthorizedError('AUTH_VERIFICATION_EXPIRED', 'Verification code or token is invalid or expired.');
+  }
+
+  if (input.code && !(await allowCodeGuess(key, 86400))) {
+    throw unauthorizedError('AUTH_VERIFICATION_EXPIRED', 'Too many wrong codes. Request a new verification code.');
   }
 
   const codeMatches = input.code ? sha256(input.code.trim()) === record.codeHash : false;
@@ -971,6 +956,11 @@ export async function requestPasswordReset(emailRaw: string, req: Request): Prom
   const email = emailRaw.trim().toLowerCase();
   const user = await UserModel.findOne({ email });
 
+  const reply = {
+    ok: true as const,
+    message: 'If an account exists for this email, a password reset code has been sent.',
+  };
+
   if (user && user.status !== 'DEACTIVATED') {
     const code = String(crypto.randomInt(100000, 999999));
     const rawToken = crypto.randomBytes(24).toString('hex');
@@ -981,6 +971,9 @@ export async function requestPasswordReset(emailRaw: string, req: Request): Prom
     };
 
     const key = `cb:pwd_reset:${email}`;
+    // Over the limit: keep the last code valid and give the same generic reply.
+    if (!(await allowNewCode(key))) return reply;
+    await resetCodeGuesses(key);
     try {
       const redis = getRedisClient();
       if (redis.status === 'ready') {
@@ -999,7 +992,7 @@ export async function requestPasswordReset(emailRaw: string, req: Request): Prom
       text: `We received a request to reset your CareBridge password.\n\nReset code: ${code}\nOr reset using this link: ${resetUrl}\n\nThis code expires in 15 minutes.`,
       html: `<div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
         <h2 style="color:#1E3C66;margin-top:0;">Reset your CareBridge password</h2>
-        <p>Hi ${user.fullName},</p>
+        <p>Hi ${escapeHtml(user.fullName)},</p>
         <p>Use the 6-digit reset code below to set a new password:</p>
         <p style="font-size:28px;font-weight:700;letter-spacing:4px;color:#0F172A;background:#F8FAFC;padding:12px 16px;border-radius:8px;display:inline-block;">${code}</p>
         <p>Or click the button below:</p>
@@ -1018,10 +1011,7 @@ export async function requestPasswordReset(emailRaw: string, req: Request): Prom
     });
   }
 
-  return {
-    ok: true,
-    message: 'If an account exists for this email, a password reset code has been sent.',
-  };
+  return reply;
 }
 
 export async function resetPassword(
@@ -1050,6 +1040,10 @@ export async function resetPassword(
 
   if (!record || record.expiresAt < Date.now()) {
     throw unauthorizedError('AUTH_RESET_EXPIRED', 'Password reset code or token is invalid or expired.');
+  }
+
+  if (input.code && !(await allowCodeGuess(key, 900))) {
+    throw unauthorizedError('AUTH_RESET_EXPIRED', 'Too many wrong codes. Request a new code.');
   }
 
   const codeMatches = input.code ? sha256(input.code.trim()) === record.codeHash : false;

@@ -318,7 +318,7 @@ export function AdminHealthSecurityPage() {
         </section>
 
         {/* User Management Table */}
-        <section id="users" aria-label="User management">
+        <section id="users" className="scroll-mt-20" aria-label="User management">
           <Card>
             <CardHeader className="flex-col gap-4">
               <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

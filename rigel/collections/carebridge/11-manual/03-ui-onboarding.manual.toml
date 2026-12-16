@@ -1,0 +1,8 @@
+name = "UI · Onboarding screens"
+seq = 3
+instructions = "Run TC-AUTH-01, TC-NUR-01, TC-NUR-02, TC-AGY-01 and TC-AGY-02 in a browser."
+
+[validation]
+verifies = ["FR-AUTH-01"]
+phase = "OQ"
+expected = "Behaves as described in the steps."

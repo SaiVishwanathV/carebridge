@@ -11,7 +11,12 @@ import {
   PatientProfileModel,
   type DocumentEntityType,
 } from '../../models';
-import { createPresignedDownloadUrl, createPresignedUploadUrl } from '../../config/storage';
+import {
+  createPresignedDownloadUrl,
+  createPresignedUploadUrl,
+  deleteObject,
+  getObjectSize,
+} from '../../config/storage';
 import { requireAuth } from '../../common/middleware/auth';
 import { ADMIN_ROLES } from '../../common/middleware/rbac';
 import { validateBody } from '../../common/middleware/validate';
@@ -19,7 +24,7 @@ import { conflictError, forbiddenError, notFoundError, validationError } from '.
 import { recordAuditEvent } from '../audit/audit.service';
 
 const PRESIGN_EXPIRES_IN_SECONDS = 300;
-const MAX_UPLOAD_SIZE_BYTES = 20 * 1024 * 1024;
+const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
 
 function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction): void => {
@@ -155,6 +160,20 @@ documentsRouter.post(
       throw conflictError('RESOURCE_CONFLICT', 'A document with this objectKey already exists.');
     }
 
+    // The declared size can be anything, so measure the file that actually arrived.
+    const storedBytes = await getObjectSize(body.objectKey);
+    if (storedBytes === null || storedBytes > MAX_UPLOAD_SIZE_BYTES) {
+      if (storedBytes !== null) await deleteObject(body.objectKey);
+      throw validationError([
+        {
+          field: 'objectKey',
+          location: 'body',
+          code: 'VALIDATION_ERROR',
+          message: storedBytes === null ? 'No file was uploaded for this objectKey.' : 'The file is larger than 10 MB.',
+        },
+      ]);
+    }
+
     let resolvedEntityId: Types.ObjectId;
     if (body.entityId) {
       if (!Types.ObjectId.isValid(body.entityId)) {
@@ -180,7 +199,7 @@ documentsRouter.post(
       documentType: body.documentType,
       fileName: sanitizeFileName(body.fileName),
       contentType: body.contentType,
-      sizeBytes: body.sizeBytes,
+      sizeBytes: storedBytes,
       objectKey: body.objectKey,
       verificationStatus: 'PENDING_REVIEW',
     });

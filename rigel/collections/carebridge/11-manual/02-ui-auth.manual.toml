@@ -1,0 +1,8 @@
+name = "UI · Sign-in, redirect and reload in a browser"
+seq = 2
+instructions = "Run TC-AUTH-06, TC-AUTH-08 and TC-AUTH-09 from docs/testing/test-cases.md in a browser."
+
+[validation]
+verifies = ["FR-AUTH-02"]
+phase = "OQ"
+expected = "Behaves as described in the steps."

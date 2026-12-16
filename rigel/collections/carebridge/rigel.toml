@@ -1,0 +1,5 @@
+name = "carebridge"
+format = 1
+
+[auth]
+type = "none"

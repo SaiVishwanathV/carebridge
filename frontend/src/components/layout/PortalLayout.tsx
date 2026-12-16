@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Building2,
   CalendarCheck,
@@ -132,6 +132,12 @@ const PORTAL_LABELS: Record<PortalType, string> = {
   admin: 'Admin Governance',
 };
 
+/** Splits '/admin/audit?tab=logs' or '/admin#users' into the path and the '?…' / '#…' part. */
+function splitTarget(to: string) {
+  const at = to.search(/[?#]/);
+  return at === -1 ? { path: to, suffix: '' } : { path: to.slice(0, at), suffix: to.slice(at) };
+}
+
 export function PortalLayout({
   portalType,
   navItems,
@@ -143,9 +149,27 @@ export function PortalLayout({
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { pathname, search, hash, key: locationKey } = useLocation();
 
   const resolvedPortal = portalType ?? inferPortalType(user?.role);
   const resolvedNavItems = navItems ?? DEFAULT_PORTAL_NAV[resolvedPortal];
+
+  // Menu links such as /nurse/credentials or /admin#users point at a section of a page.
+  useEffect(() => {
+    const sectionId = hash.slice(1) || pathname.split('/')[2];
+    if (!sectionId) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    // The section appears only once its data has loaded, so keep looking for a few seconds.
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      const section = document.getElementById(sectionId);
+      section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (section || ++attempts > 30) window.clearInterval(timer);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [locationKey, pathname, hash]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -156,6 +180,17 @@ export function PortalLayout({
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  // An entry with a '?…' or '#…' part wins over the plain entry for the same page.
+  const matchesSuffix = (to: string) => {
+    const { path, suffix } = splitTarget(to);
+    return suffix !== '' && pathname === path && (search === suffix || hash === suffix);
+  };
+  const isNavActive = (item: PortalNavItem) => {
+    if (splitTarget(item.to).suffix) return matchesSuffix(item.to);
+    const onPage = pathname === item.to || (!item.end && pathname.startsWith(`${item.to}/`));
+    return onPage && !resolvedNavItems.some((other) => matchesSuffix(other.to));
+  };
 
   const handleSignOut = async () => {
     await signOut();
@@ -194,24 +229,22 @@ export function PortalLayout({
 
       <nav aria-label="Portal sidebar navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {resolvedNavItems.map((item) => (
-          <NavLink
+          <Link
             key={item.to}
             to={item.to}
-            end={item.end}
+            aria-current={isNavActive(item) ? 'page' : undefined}
             onClick={() => setSidebarOpen(false)}
-            className={({ isActive }) =>
-              [
-                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0E8492]',
-                isActive
-                  ? 'border-l-4 border-[#0E8492] bg-[#EFFCFC] text-[#0F6976]'
-                  : 'border-l-4 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900',
-              ].join(' ')
-            }
+            className={[
+              'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0E8492]',
+              isNavActive(item)
+                ? 'border-l-4 border-[#0E8492] bg-[#EFFCFC] text-[#0F6976]'
+                : 'border-l-4 border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+            ].join(' ')}
           >
             {item.icon}
             <span>{item.label}</span>
-          </NavLink>
+          </Link>
         ))}
       </nav>
 
@@ -229,10 +262,10 @@ export function PortalLayout({
         )}
         <div className="flex flex-col gap-1.5">
           <Link
-            to="/marketplace"
+            to="/platform"
             className="rounded-lg px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
           >
-            Public Marketplace
+            Care Platform
           </Link>
           <button
             type="button"

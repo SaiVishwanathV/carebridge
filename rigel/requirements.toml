@@ -1,0 +1,197 @@
+[[requirement]]
+id = "FR-AUTH-01"
+text = "Register as patient, independent nurse or agency owner with a unique username and email"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-AUTH-02"
+text = "Sign in with email or username and password, and route to the role dashboard"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-AUTH-03"
+text = "Verify email by 6-digit code or link (valid 24 hours), with resend"
+risk = "medium"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-AUTH-04"
+text = "Reset password by code or link (valid 15 minutes); a reset ends all sessions"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-AUTH-05"
+text = "Keep sessions with a 15-minute access token and a rotating 7-day refresh cookie; token reuse revokes the session"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-AUTH-06"
+text = "Sign out, list sessions, and revoke one or all (list and revoke are API only)"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-AUTH-07"
+text = "Read and update own name and phone (API only)"
+risk = "low"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-SEC-01"
+text = "Restrict every page and endpoint by role and record ownership"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-SEC-02"
+text = "Throttle failed sign-ins, request bursts and code guessing"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-SEC-03"
+text = "Serve over HTTPS with security headers, private data stores and no public default credentials"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-NUR-01"
+text = "Nurse edits registration, council, experience, city, specialties, rates and availability"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-NUR-02"
+text = "Nurse enables service categories"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-NUR-03"
+text = "Nurse uploads credentials (PDF, JPG, PNG) to private storage; upload submits the profile for review"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-AGY-01"
+text = "Agency owner completes the agency profile; saving submits it for review"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-AGY-02"
+text = "Agency adds roster nurses, who receive a one-time temporary password"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-PAT-01"
+text = "Patient keeps one profile with address, emergency contact, allergies and family members (API only)"
+risk = "medium"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-MKT-01"
+text = "Anyone can browse verified providers only, and filter by city, specialty and service"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-MKT-02"
+text = "Provider profile shows rates, specialties and a masked licence number"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-SVC-01"
+text = "Admin creates, edits and deactivates service categories (API only)"
+risk = "medium"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-BOOK-01"
+text = "Patient books a verified provider with service, start time, duration (1–24 hours), address and recipient"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-BOOK-02"
+text = "Server prices the booking: hourly rate × hours plus a 10% platform fee; category base price if no rate"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-BOOK-03"
+text = "Provider accepts or rejects a REQUESTED booking"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-BOOK-04"
+text = "Agency assigns a verified, free roster nurse to an ACCEPTED booking"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-BOOK-05"
+text = "A visit moves to IN_PROGRESS only after payment, then to COMPLETED"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-BOOK-06"
+text = "Patient or provider cancels before the visit starts; a paid booking is marked REFUNDED"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-BOOK-07"
+text = "Block overlapping bookings for the same nurse, and past start times"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-PAY-01"
+text = "Patient pays through a simulated Razorpay step labelled test mode"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-ADM-01"
+text = "Admin dashboard shows pending verifications, active bookings and alerts"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-ADM-02"
+text = "Admin approves or rejects nurses and agencies"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-ADM-03"
+text = "Admin monitors all bookings and their timelines"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-ADM-04"
+text = "Admin suspends and reactivates users; suspension ends sessions"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-ADM-05"
+text = "Admin views hash-chained audit events, redacted logs and security events"
+risk = "high"
+source = "docs/testing/functional-requirements.md"
+
+[[requirement]]
+id = "FR-ADM-06"
+text = "Health and readiness report MongoDB, Redis and RustFS"
+risk = "medium"
+source = "docs/testing/functional-requirements.md"

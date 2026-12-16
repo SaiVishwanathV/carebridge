@@ -1,0 +1,8 @@
+name = "TC-SEC-03 · Data stores are not exposed"
+seq = 1
+instructions = "From another machine run nc -zv HOST PORT for 27017, 6379, 1025, 8025, 9000, 9001. Only 9000 may be open (over TLS), and default RustFS keys must not work."
+
+[validation]
+verifies = ["FR-SEC-03"]
+phase = "OQ"
+expected = "Behaves as described in the steps."

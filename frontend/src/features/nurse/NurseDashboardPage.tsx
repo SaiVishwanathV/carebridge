@@ -27,6 +27,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardDescription, CardHeader, CardTitle } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from '../../components/ui/StateViews';
 
 const NURSE_NAV_ITEMS: PortalNavItem[] = [
@@ -142,7 +143,7 @@ function VerificationBanner({
               <Badge status="VERIFIED" />
             </div>
             <p className="mt-1 text-xs sm:text-sm text-emerald-800">
-              Your INC/SNC credentials are verified. You are visible in the CareBridge marketplace and can accept home-care bookings.
+              Your INC/SNC credentials are verified. You are visible in the CareBridge platform and can accept home-care bookings.
             </p>
           </div>
         </div>
@@ -423,7 +424,7 @@ export function NurseDashboardPage() {
             {/* Two-column main area */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Left: Incoming Booking Requests */}
-              <section aria-label="Incoming booking requests" className="lg:col-span-7 space-y-4">
+              <section id="bookings" aria-label="Incoming booking requests" className="scroll-mt-20 lg:col-span-7 space-y-4">
                 <Card>
                   <CardHeader>
                     <div>
@@ -560,7 +561,7 @@ export function NurseDashboardPage() {
               </section>
 
               {/* Right: Credential Documents (Private RustFS Vault) */}
-              <section aria-label="Credential documents vault" className="lg:col-span-5 space-y-4">
+              <section id="credentials" aria-label="Credential documents vault" className="scroll-mt-20 lg:col-span-5 space-y-4">
                 <Card>
                   <CardHeader>
                     <div>
@@ -572,26 +573,12 @@ export function NurseDashboardPage() {
                   </CardHeader>
 
                   <form onSubmit={handleDocumentUpload} className="space-y-4 border-b border-slate-200 pb-5">
-                    <div>
-                      <label
-                        htmlFor="nurse-doc-type"
-                        className="block text-sm font-medium text-slate-800 mb-1.5"
-                      >
-                        Document Type
-                      </label>
-                      <select
-                        id="nurse-doc-type"
-                        value={docType}
-                        onChange={(e) => setDocType(e.target.value)}
-                        className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#0E8492] focus:outline-none focus:ring-2 focus:ring-[#0E8492]/25"
-                      >
-                        {DOCUMENT_TYPE_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <Select
+                      label="Document Type"
+                      value={docType}
+                      onChange={setDocType}
+                      options={DOCUMENT_TYPE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+                    />
 
                     <Input
                       key={fileInputKey}

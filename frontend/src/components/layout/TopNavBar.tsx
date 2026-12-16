@@ -21,7 +21,7 @@ interface NavLinkItem {
 }
 
 const PUBLIC_NAV_LINKS: NavLinkItem[] = [
-  { label: 'Marketplace', to: '/marketplace' },
+  { label: 'Platform', to: '/platform' },
   { label: 'Services', to: '/services' },
   { label: 'Agencies', to: '/agencies' },
 ];
