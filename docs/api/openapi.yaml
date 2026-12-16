@@ -1,0 +1,5122 @@
+openapi: 3.1.0
+info:
+  title: CareBridge Home Healthcare Nurse Marketplace API
+  version: 1.0.0
+  description: |
+    Authoritative OpenAPI 3.1.0 contract for the CareBridge Home Healthcare Nurse Marketplace platform.
+    All endpoints are served under `/api/v1` and enforce:
+    - Dual authentication support: JWT Bearer (`bearerAuth`) and HTTP-only session cookies (`cookieAuth`).
+    - Role-Based Access Control (RBAC) and resource-level ownership checks (`x-required-permissions`).
+    - RFC 9457 Problem Details (`application/problem+json`) for all 4xx/5xx error responses.
+    - Cursor-based pagination for collection endpoints (`cursor`, `limit`).
+    - `Idempotency-Key` header for mutating financial/state-transition operations.
+    - `X-Request-ID` correlation across logs, audit events, and error payloads.
+  contact:
+    name: CareBridge Platform Architecture
+    email: api-contracts@carebridge.local
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Local Development Server
+  - url: https://api.carebridge.local/api/v1
+    description: Docker Compose / Staging Environment
+tags:
+  - name: Health
+    description: Liveness and readiness probes for load balancers and orchestrators.
+  - name: Authentication
+    description: Registration, login, OAuth/OIDC, token rotation, sessions, and password recovery.
+  - name: Users
+    description: Authenticated user account profile and preferences.
+  - name: Patients
+    description: Patient profiles, family members, service addresses, and saved nurses.
+  - name: Nurses
+    description: Independent nurse onboarding, profile, services, and availability.
+  - name: Agencies
+    description: Healthcare agency onboarding, staff, nurses, and service offerings.
+  - name: Services
+    description: Standardized home-healthcare service categories.
+  - name: Marketplace
+    description: Public discovery, filtering, sorting, and comparison of nurses and agencies.
+  - name: Bookings
+    description: End-to-end care booking lifecycle and state transitions.
+  - name: Payments
+    description: Razorpay order creation, verification, refunds, transactions, and payouts.
+  - name: Reviews
+    description: Verified booking reviews, ratings, and abuse reporting.
+  - name: Notifications
+    description: In-app notifications and read-state management.
+  - name: Documents
+    description: RustFS presigned upload/download URLs and document metadata.
+  - name: Administration
+    description: Platform governance, verifications, moderation, complaints, and settings.
+  - name: Logging
+    description: Operational log search and service metrics for administrators.
+  - name: Auditing
+    description: Tamper-evident audit event trail and compliance exports.
+  - name: Reporting
+    description: Financial and agency performance analytics reports.
+
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+
+paths:
+  # ============================================================================
+  # 1. HEALTH
+  # ============================================================================
+  /health:
+    get:
+      operationId: getHealth
+      summary: Liveness probe
+      description: Returns basic process liveness status. Publicly accessible without authentication. Rate limit 120 req/min per IP.
+      tags: [Health]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "120/min/ip"
+      responses:
+        '200':
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: ok
+                service: carebridge-api
+                version: 1.0.0
+                uptimeSeconds: 4821
+                timestamp: "2026-12-16T19:15:00.000Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /ready:
+    get:
+      operationId: getReadiness
+      summary: Readiness probe
+      description: Verifies connectivity to MongoDB, Redis, and RustFS before accepting traffic. Rate limit 60 req/min per IP.
+      tags: [Health]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "60/min/ip"
+      responses:
+        '200':
+          description: All downstream dependencies are healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessStatus'
+              example:
+                status: ready
+                checks:
+                  mongodb: up
+                  redis: up
+                  rustfs: up
+                timestamp: "2026-12-16T19:15:00.000Z"
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 2. AUTHENTICATION
+  # ============================================================================
+  /auth/register:
+    post:
+      operationId: registerUser
+      summary: Register a new user account
+      description: Creates a new user with username, email, and Argon2id-hashed password. Sends email verification token. Rate limit 10 req/min per IP.
+      tags: [Authentication]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "10/min/ip"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              username: ananya_sharma
+              email: ananya@example.com
+              password: "StrongPassword!2026"
+              fullName: Ananya Sharma
+              role: PATIENT
+              phone: "+919876543210"
+      responses:
+        '201':
+          description: User registered and session issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponseEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/login:
+    post:
+      operationId: loginUser
+      summary: Authenticate with username/email and password
+      description: Validates credentials, enforces brute-force throttling, and issues short-lived access token plus rotated refresh cookie. Rate limit 10 req/min per IP+identifier.
+      tags: [Authentication]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "10/min/ip"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              identifier: ananya@example.com
+              password: "StrongPassword!2026"
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponseEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/refresh:
+    post:
+      operationId: refreshAuthToken
+      summary: Rotate refresh token and issue new access token
+      description: Rotates the HTTP-only refresh token. Detects token reuse and revokes the entire token family if reuse occurs. Rate limit 30 req/min.
+      tags: [Authentication]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "30/min/ip"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+                  description: Optional fallback when not using HTTP-only cookie.
+      responses:
+        '200':
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponseEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/logout:
+    post:
+      operationId: logoutCurrentSession
+      summary: Revoke current session
+      description: Revokes the active refresh session and clears authentication cookies.
+      tags: [Authentication]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["auth:session:revoke_own"]
+      x-rate-limit: "30/min/user"
+      responses:
+        '200':
+          description: Logged out successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/logout-all:
+    post:
+      operationId: logoutAllSessions
+      summary: Revoke all active sessions for current user
+      description: Invalidates every refresh token family and session belonging to the authenticated user.
+      tags: [Authentication]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["auth:session:revoke_own"]
+      x-rate-limit: "10/min/user"
+      responses:
+        '200':
+          description: All sessions revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/verify-email:
+    post:
+      operationId: verifyEmail
+      summary: Verify email address with token
+      description: Marks the user's email as verified using a single-use signed verification token.
+      tags: [Authentication]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "15/min/ip"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  minLength: 16
+      responses:
+        '200':
+          description: Email verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/forgot-password:
+    post:
+      operationId: forgotPassword
+      summary: Request password reset link
+      description: Initiates password reset flow. Always returns 200 to prevent account enumeration. Rate limit 5 req/min per IP.
+      tags: [Authentication]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "5/min/ip"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Password reset instructions dispatched if account exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/reset-password:
+    post:
+      operationId: resetPassword
+      summary: Complete password reset
+      description: Updates user password using a valid reset token and revokes all existing sessions.
+      tags: [Authentication]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "5/min/ip"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token:
+                  type: string
+                  minLength: 16
+                newPassword:
+                  type: string
+                  minLength: 12
+                  maxLength: 128
+      responses:
+        '200':
+          description: Password reset successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/oauth/{provider}/authorize:
+    get:
+      operationId: oauthAuthorize
+      summary: Initiate OAuth/OIDC authorization flow
+      description: Generates PKCE challenge, state, and nonce, and returns or redirects to the OIDC provider authorization URL (google, apple).
+      tags: [Authentication]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "20/min/ip"
+      parameters:
+        - $ref: '#/components/parameters/OAuthProviderParam'
+        - name: redirectUri
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uri
+      responses:
+        '200':
+          description: Authorization URL generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthAuthorizeEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/oauth/{provider}/callback:
+    get:
+      operationId: oauthCallback
+      summary: Handle OAuth/OIDC provider callback
+      description: Validates state, nonce, PKCE verifier, and ID token signature/issuer/audience, then logs in or registers the user.
+      tags: [Authentication]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "20/min/ip"
+      parameters:
+        - $ref: '#/components/parameters/OAuthProviderParam'
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OAuth authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponseEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/oauth/{provider}/link:
+    post:
+      operationId: linkOAuthProvider
+      summary: Link an external OAuth provider to current account
+      description: Securely links a verified OIDC provider identity to the authenticated user without auto-merging by email alone.
+      tags: [Authentication]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["auth:oauth:link_own"]
+      x-rate-limit: "10/min/user"
+      parameters:
+        - $ref: '#/components/parameters/OAuthProviderParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, state]
+              properties:
+                code:
+                  type: string
+                state:
+                  type: string
+      responses:
+        '200':
+          description: Provider linked successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /auth/sessions:
+    get:
+      operationId: listAuthSessions
+      summary: List active sessions for current user
+      description: Returns active refresh sessions with device metadata, IP summary, and last-used timestamp.
+      tags: [Authentication]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["auth:session:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Paginated list of active sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    delete:
+      operationId: revokeAuthSession
+      summary: Revoke a specific session by ID
+      description: Revokes a specific session belonging to the authenticated user.
+      tags: [Authentication]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["auth:session:revoke_own"]
+      x-rate-limit: "20/min/user"
+      parameters:
+        - name: sessionId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 3. USERS
+  # ============================================================================
+  /users/me:
+    get:
+      operationId: getCurrentUser
+      summary: Get current authenticated user
+      description: Returns the authenticated user's account profile, role, verification state, and linked OAuth providers.
+      tags: [Users]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["user:read_own"]
+      x-rate-limit: "120/min/user"
+      responses:
+        '200':
+          description: User profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    patch:
+      operationId: updateCurrentUser
+      summary: Update current user account details
+      description: Partially updates the authenticated user's display name, phone, avatar document ID, or notification preferences.
+      tags: [Users]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["user:update_own"]
+      x-rate-limit: "30/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: User updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 4. PATIENTS
+  # ============================================================================
+  /patients/profiles:
+    get:
+      operationId: listPatientProfiles
+      summary: List patient profiles owned by current user
+      description: Returns paginated patient care profiles managed under the authenticated account.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:profile:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Patient profiles retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientProfileListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: createPatientProfile
+      summary: Create a patient care profile
+      description: Creates a new patient profile (self or dependent) including allergies, medical history, emergency contacts, and privacy consent.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:profile:create_own"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientProfileRequest'
+      responses:
+        '201':
+          description: Patient profile created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /patients/profiles/{profileId}:
+    get:
+      operationId: getPatientProfile
+      summary: Get a specific patient profile
+      description: Retrieves medical and care details for a specific patient profile owned by the caller.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:profile:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/ProfileIdParam'
+      responses:
+        '200':
+          description: Patient profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    patch:
+      operationId: updatePatientProfile
+      summary: Update a patient profile
+      description: Partially updates patient medical history, allergies, emergency contacts, or privacy consent.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:profile:update_own"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/ProfileIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePatientProfileRequest'
+      responses:
+        '200':
+          description: Patient profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    delete:
+      operationId: deletePatientProfile
+      summary: Soft-delete a patient profile
+      description: Marks a patient profile as archived if it has no active bookings.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:profile:delete_own"]
+      x-rate-limit: "10/min/user"
+      parameters:
+        - $ref: '#/components/parameters/ProfileIdParam'
+      responses:
+        '200':
+          description: Patient profile archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /patients/profiles/{profileId}/family-members:
+    get:
+      operationId: listFamilyMembers
+      summary: List family members / caregivers on a patient profile
+      description: Returns linked family members and caregiver relationships for the specified patient profile.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:profile:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/ProfileIdParam'
+      responses:
+        '200':
+          description: Family members retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMemberListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: addFamilyMember
+      summary: Add a family member or caregiver
+      description: Associates a family member or secondary caregiver contact with the patient profile.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:profile:update_own"]
+      x-rate-limit: "20/min/user"
+      parameters:
+        - $ref: '#/components/parameters/ProfileIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyMemberInput'
+      responses:
+        '201':
+          description: Family member added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMemberEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /patients/addresses:
+    get:
+      operationId: listPatientAddresses
+      summary: List saved service addresses
+      description: Returns all saved home-care service addresses for the authenticated patient user.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:address:read_own"]
+      x-rate-limit: "60/min/user"
+      responses:
+        '200':
+          description: Service addresses retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: createPatientAddress
+      summary: Add a service address
+      description: Adds a new service address with geolocation coordinates for home care visits.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:address:create_own"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressInput'
+      responses:
+        '201':
+          description: Address created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /patients/saved-nurses:
+    get:
+      operationId: listSavedNurses
+      summary: List saved/bookmarked nurses
+      description: Returns paginated list of nurses bookmarked by the authenticated patient.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:saved_nurses:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Saved nurses retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderSummaryListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: saveNurse
+      summary: Bookmark a nurse
+      description: Adds a nurse to the patient's saved nurses list.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:saved_nurses:write_own"]
+      x-rate-limit: "30/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nurseId]
+              properties:
+                nurseId:
+                  type: string
+      responses:
+        '201':
+          description: Nurse saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    delete:
+      operationId: removeSavedNurse
+      summary: Remove a bookmarked nurse
+      description: Removes a nurse from the patient's saved nurses list.
+      tags: [Patients]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["patient:saved_nurses:write_own"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - name: nurseId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Nurse removed from saved list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 5. NURSES
+  # ============================================================================
+  /nurses/register:
+    post:
+      operationId: registerIndependentNurse
+      summary: Onboard as an independent nurse
+      description: Creates an independent nurse profile in PENDING_VERIFICATION status with license number, qualifications, specializations, service areas, and languages.
+      tags: [Nurses]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["nurse:register"]
+      x-rate-limit: "10/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterNurseRequest'
+      responses:
+        '201':
+          description: Nurse profile created and submitted for verification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NurseProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /nurses/me:
+    get:
+      operationId: getMyNurseProfile
+      summary: Get current nurse's profile
+      description: Returns the authenticated nurse's full profile, verification status, credential expiry dates, and metrics.
+      tags: [Nurses]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["nurse:profile:read_own"]
+      x-rate-limit: "60/min/user"
+      responses:
+        '200':
+          description: Nurse profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NurseProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    patch:
+      operationId: updateMyNurseProfile
+      summary: Update current nurse's profile
+      description: Updates bio, languages, service areas, or hourly base rate. License changes trigger re-verification.
+      tags: [Nurses]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["nurse:profile:update_own"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateNurseRequest'
+      responses:
+        '200':
+          description: Nurse profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NurseProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /nurses/me/services:
+    get:
+      operationId: getMyNurseServices
+      summary: Get services offered by current nurse
+      description: Returns service category mappings and custom pricing configured by the nurse.
+      tags: [Nurses]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["nurse:services:read_own"]
+      x-rate-limit: "60/min/user"
+      responses:
+        '200':
+          description: Nurse services retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderServicesEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    put:
+      operationId: updateMyNurseServices
+      summary: Replace services offered by current nurse
+      description: Replaces the nurse's active service offerings and rates. Validates eligibility against nurse qualifications.
+      tags: [Nurses]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["nurse:services:update_own"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProviderServicesRequest'
+      responses:
+        '200':
+          description: Nurse services updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderServicesEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /nurses/me/availability:
+    get:
+      operationId: getMyNurseAvailability
+      summary: Get current nurse's weekly availability
+      description: Returns recurring weekly slots and blackout dates for the nurse.
+      tags: [Nurses]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["nurse:availability:read_own"]
+      x-rate-limit: "60/min/user"
+      responses:
+        '200':
+          description: Availability retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    put:
+      operationId: updateMyNurseAvailability
+      summary: Update current nurse's availability schedule
+      description: Replaces weekly shift windows and blackout dates.
+      tags: [Nurses]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["nurse:availability:update_own"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAvailabilityRequest'
+      responses:
+        '200':
+          description: Availability updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /nurses/{nurseId}:
+    get:
+      operationId: getPublicNurseProfile
+      summary: Get public nurse profile
+      description: Returns public marketplace profile for a verified nurse (redacts private license/PII).
+      tags: [Nurses]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "120/min/ip"
+      parameters:
+        - $ref: '#/components/parameters/NurseIdParam'
+      responses:
+        '200':
+          description: Public nurse profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NurseProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 6. AGENCIES
+  # ============================================================================
+  /agencies/register:
+    post:
+      operationId: registerAgency
+      summary: Register a healthcare agency
+      description: Creates a new agency organization in PENDING_VERIFICATION status with registration number, business details, and service coverage.
+      tags: [Agencies]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["agency:register"]
+      x-rate-limit: "5/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterAgencyRequest'
+      responses:
+        '201':
+          description: Agency registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgencyProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /agencies/me:
+    get:
+      operationId: getMyAgency
+      summary: Get authenticated agency profile
+      description: Returns organization profile, verification state, and aggregate roster statistics.
+      tags: [Agencies]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["agency:profile:read_own"]
+      x-rate-limit: "60/min/user"
+      responses:
+        '200':
+          description: Agency profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgencyProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    patch:
+      operationId: updateMyAgency
+      summary: Update authenticated agency profile
+      description: Updates agency description, contact info, service areas, and operating hours.
+      tags: [Agencies]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["agency:profile:update_own"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAgencyRequest'
+      responses:
+        '200':
+          description: Agency updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgencyProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /agencies/me/nurses:
+    get:
+      operationId: listAgencyNurses
+      summary: List nurses managed by agency
+      description: Returns paginated roster of nurses employed by or affiliated with the agency.
+      tags: [Agencies]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["agency:nurses:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: verificationStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/VerificationStatus'
+      responses:
+        '200':
+          description: Agency nurses retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NurseProfileListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: onboardAgencyNurse
+      summary: Onboard a nurse into agency roster
+      description: Registers or links a nurse under the agency's organization boundary.
+      tags: [Agencies]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["agency:nurses:write_own"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterNurseRequest'
+      responses:
+        '201':
+          description: Nurse onboarded to agency
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NurseProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /agencies/me/staff:
+    get:
+      operationId: listAgencyStaff
+      summary: List agency administrative staff
+      description: Returns coordinators and managers belonging to the agency.
+      tags: [Agencies]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["agency:staff:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Agency staff retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgencyStaffListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: addAgencyStaff
+      summary: Invite or add agency staff member
+      description: Adds a coordinator or dispatcher to the agency with scoped permissions.
+      tags: [Agencies]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["agency:staff:write_own"]
+      x-rate-limit: "15/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddAgencyStaffRequest'
+      responses:
+        '201':
+          description: Staff member added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgencyStaffEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /agencies/me/services:
+    get:
+      operationId: getMyAgencyServices
+      summary: Get agency service offerings
+      description: Returns services and pricing configured by the agency.
+      tags: [Agencies]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["agency:services:read_own"]
+      x-rate-limit: "60/min/user"
+      responses:
+        '200':
+          description: Agency services retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderServicesEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    put:
+      operationId: updateMyAgencyServices
+      summary: Update agency service offerings
+      description: Replaces service categories and pricing offered by the agency.
+      tags: [Agencies]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["agency:services:update_own"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProviderServicesRequest'
+      responses:
+        '200':
+          description: Agency services updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderServicesEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /agencies/{agencyId}:
+    get:
+      operationId: getPublicAgencyProfile
+      summary: Get public agency profile
+      description: Returns public marketplace profile for a verified healthcare agency.
+      tags: [Agencies]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "120/min/ip"
+      parameters:
+        - $ref: '#/components/parameters/AgencyIdParam'
+      responses:
+        '200':
+          description: Public agency profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgencyProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 7. SERVICES
+  # ============================================================================
+  /services/categories:
+    get:
+      operationId: listServiceCategories
+      summary: List standardized care service categories
+      description: Returns the catalog of home-healthcare service categories (General Nursing, Elderly Care, Post-operative Care, etc.). Cached via Redis.
+      tags: [Services]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "120/min/ip"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: activeOnly
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Service categories retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceCategoryListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: createServiceCategory
+      summary: Create a service category (Admin)
+      description: Creates a new standardized care service category with required qualifications and pricing bounds.
+      tags: [Services]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["service:category:write"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateServiceCategoryRequest'
+      responses:
+        '201':
+          description: Service category created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceCategoryEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /services/categories/{categoryId}:
+    get:
+      operationId: getServiceCategory
+      summary: Get service category details
+      description: Returns full scope, required qualifications, and pricing rules for a service category.
+      tags: [Services]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "120/min/ip"
+      parameters:
+        - $ref: '#/components/parameters/CategoryIdParam'
+      responses:
+        '200':
+          description: Service category retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceCategoryEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    patch:
+      operationId: updateServiceCategory
+      summary: Update a service category (Admin)
+      description: Partially updates a service category's description, active status, or qualification rules.
+      tags: [Services]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["service:category:write"]
+      x-rate-limit: "20/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CategoryIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateServiceCategoryRequest'
+      responses:
+        '200':
+          description: Service category updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceCategoryEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 8. MARKETPLACE
+  # ============================================================================
+  /marketplace/providers:
+    get:
+      operationId: searchMarketplaceProviders
+      summary: Search and filter verified nurses and agencies
+      description: Public marketplace search supporting location, specialization, qualification, experience, price range, availability, and sorting.
+      tags: [Marketplace]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "90/min/ip"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: providerType
+          in: query
+          schema:
+            type: string
+            enum: [NURSE, AGENCY]
+        - name: city
+          in: query
+          schema:
+            type: string
+            maxLength: 80
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+        - name: minExperienceYears
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        - name: maxHourlyRate
+          in: query
+          schema:
+            type: number
+            minimum: 0
+        - name: minRating
+          in: query
+          schema:
+            type: number
+            minimum: 0
+            maximum: 5
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [rating, -rating, hourlyRate, -hourlyRate, -experienceYears]
+            default: -rating
+      responses:
+        '200':
+          description: Paginated marketplace providers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderSummaryListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /marketplace/compare:
+    get:
+      operationId: compareMarketplaceProviders
+      summary: Compare up to 4 providers side-by-side
+      description: Returns normalized comparison matrix of qualifications, ratings, hourly rates, and service coverage for 2-4 provider IDs.
+      tags: [Marketplace]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "60/min/ip"
+      parameters:
+        - name: providerIds
+          in: query
+          required: true
+          description: Comma-separated list of 2 to 4 provider IDs.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Comparison payload retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderCompareEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 9. BOOKINGS
+  # ============================================================================
+  /bookings:
+    get:
+      operationId: listBookings
+      summary: List bookings scoped to caller role
+      description: Returns paginated bookings for the authenticated patient, nurse, or agency. Supports status and date-range filtering.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/BookingStatus'
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [-createdAt, createdAt, scheduledStart, -scheduledStart]
+            default: -createdAt
+      responses:
+        '200':
+          description: Paginated bookings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: createBooking
+      summary: Create a new care booking
+      description: Creates a booking request in PENDING_ACCEPTANCE status and calculates transparent pricing breakdown. Requires Idempotency-Key.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:create"]
+      x-rate-limit: "15/min/user"
+      x-idempotency: required
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Booking created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /bookings/{bookingId}:
+    get:
+      operationId: getBookingById
+      summary: Get booking details
+      description: Returns full booking details, status timeline, pricing breakdown, and assigned nurse if authorized.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/BookingIdParam'
+      responses:
+        '200':
+          description: Booking details retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /bookings/{bookingId}/accept:
+    post:
+      operationId: acceptBooking
+      summary: Accept a booking request
+      description: Transitions booking from PENDING_ACCEPTANCE to ACCEPTED (or CONFIRMED if pre-paid). Requires Idempotency-Key.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:respond"]
+      x-rate-limit: "30/min/user"
+      x-idempotency: required
+      parameters:
+        - $ref: '#/components/parameters/BookingIdParam'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Booking accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /bookings/{bookingId}/reject:
+    post:
+      operationId: rejectBooking
+      summary: Reject a booking request
+      description: Transitions booking from PENDING_ACCEPTANCE to REJECTED with a required reason.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:respond"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/BookingIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 500
+      responses:
+        '200':
+          description: Booking rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /bookings/{bookingId}/assign:
+    post:
+      operationId: assignAgencyNurseToBooking
+      summary: Assign or replace an agency nurse on a booking
+      description: Allows an agency to assign a verified nurse from its roster to an accepted/confirmed agency booking.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:assign_nurse"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/BookingIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nurseId]
+              properties:
+                nurseId:
+                  type: string
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Nurse assigned to booking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /bookings/{bookingId}/reschedule:
+    post:
+      operationId: rescheduleBooking
+      summary: Reschedule a booking window
+      description: Updates scheduledStart/scheduledEnd when permitted by booking policy and records audit trail.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:reschedule"]
+      x-rate-limit: "15/min/user"
+      parameters:
+        - $ref: '#/components/parameters/BookingIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scheduledStart, scheduledEnd, reason]
+              properties:
+                scheduledStart:
+                  type: string
+                  format: date-time
+                scheduledEnd:
+                  type: string
+                  format: date-time
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 500
+      responses:
+        '200':
+          description: Booking rescheduled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /bookings/{bookingId}/cancel:
+    post:
+      operationId: cancelBooking
+      summary: Cancel a booking
+      description: Cancels a booking and triggers refund eligibility evaluation. Requires Idempotency-Key.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:cancel"]
+      x-rate-limit: "15/min/user"
+      x-idempotency: required
+      parameters:
+        - $ref: '#/components/parameters/BookingIdParam'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 500
+      responses:
+        '200':
+          description: Booking cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /bookings/{bookingId}/start:
+    post:
+      operationId: startBookingService
+      summary: Mark care visit as started
+      description: Transitions booking from CONFIRMED to IN_PROGRESS when the assigned nurse begins care.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:execute"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/BookingIdParam'
+      responses:
+        '200':
+          description: Booking marked IN_PROGRESS
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /bookings/{bookingId}/complete:
+    post:
+      operationId: completeBookingService
+      summary: Mark care visit as completed
+      description: Transitions booking from IN_PROGRESS to COMPLETED, unlocking review submission and payout eligibility.
+      tags: [Bookings]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["booking:execute"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/BookingIdParam'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                careNotes:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Booking marked COMPLETED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 10. PAYMENTS
+  # ============================================================================
+  /payments/orders:
+    post:
+      operationId: createPaymentOrder
+      summary: Create Razorpay payment order for a booking
+      description: Creates a Razorpay test-mode order for an accepted booking. Requires Idempotency-Key.
+      tags: [Payments]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["payment:create"]
+      x-rate-limit: "10/min/user"
+      x-idempotency: required
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bookingId]
+              properties:
+                bookingId:
+                  type: string
+      responses:
+        '201':
+          description: Payment order created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentOrderEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /payments/verify:
+    post:
+      operationId: verifyPaymentSignature
+      summary: Verify Razorpay payment signature
+      description: Verifies Razorpay HMAC signature, marks payment CAPTURED, and transitions booking to CONFIRMED. Requires Idempotency-Key.
+      tags: [Payments]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["payment:create"]
+      x-rate-limit: "15/min/user"
+      x-idempotency: required
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyPaymentRequest'
+      responses:
+        '200':
+          description: Payment verified and booking confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentTransactionEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /payments/{paymentId}/refund:
+    post:
+      operationId: refundPayment
+      summary: Initiate a payment refund
+      description: Issues a full or partial refund via Razorpay for an eligible cancelled or disputed booking. Requires Idempotency-Key.
+      tags: [Payments]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["payment:refund"]
+      x-rate-limit: "10/min/user"
+      x-idempotency: required
+      parameters:
+        - $ref: '#/components/parameters/PaymentIdParam'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                amountMinor:
+                  type: integer
+                  minimum: 100
+                  description: Optional partial refund amount in minor currency units (paise). Defaults to full amount.
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 500
+      responses:
+        '200':
+          description: Refund initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentTransactionEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /payments/transactions:
+    get:
+      operationId: listPaymentTransactions
+      summary: List payment transactions
+      description: Returns paginated payment transactions scoped to the caller (patient, provider, or admin).
+      tags: [Payments]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["payment:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/PaymentStatus'
+      responses:
+        '200':
+          description: Payment transactions retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentTransactionListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /payments/payouts:
+    get:
+      operationId: listProviderPayouts
+      summary: List nurse or agency payouts
+      description: Returns paginated payout settlements and commission deductions for the authenticated nurse or agency.
+      tags: [Payments]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["payment:payout:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Payouts retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 11. REVIEWS
+  # ============================================================================
+  /reviews:
+    get:
+      operationId: listReviews
+      summary: List verified provider reviews
+      description: Returns paginated published reviews filtered by providerId or nurseId.
+      tags: [Reviews]
+      security: []
+      x-required-permissions: []
+      x-rate-limit: "90/min/ip"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: providerId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reviews retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: createReview
+      summary: Submit a verified booking review
+      description: Allows a patient to rate and review a provider after a COMPLETED booking. One review per booking.
+      tags: [Reviews]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["review:create"]
+      x-rate-limit: "10/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReviewRequest'
+      responses:
+        '201':
+          description: Review submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /reviews/{reviewId}/report:
+    post:
+      operationId: reportReview
+      summary: Report an inappropriate review
+      description: Flags a review for administrator moderation.
+      tags: [Reviews]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["review:report"]
+      x-rate-limit: "10/min/user"
+      parameters:
+        - $ref: '#/components/parameters/ReviewIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 500
+      responses:
+        '200':
+          description: Review reported for moderation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 12. NOTIFICATIONS
+  # ============================================================================
+  /notifications:
+    get:
+      operationId: listNotifications
+      summary: List notifications for current user
+      description: Returns paginated in-app notifications ordered newest-first, with optional unread filter.
+      tags: [Notifications]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["notification:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: unreadOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Notifications retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /notifications/{notificationId}/read:
+    patch:
+      operationId: markNotificationRead
+      summary: Mark a notification as read
+      description: Marks a single notification owned by the caller as read.
+      tags: [Notifications]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["notification:update_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/NotificationIdParam'
+      responses:
+        '200':
+          description: Notification marked as read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 13. DOCUMENTS (RustFS Presigned Workflow)
+  # ============================================================================
+  /documents/presign-upload:
+    post:
+      operationId: presignDocumentUpload
+      summary: Generate RustFS presigned PUT URL for document upload
+      description: Validates MIME type and size, then issues a 5-minute presigned RustFS upload URL and objectKey.
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["document:upload"]
+      x-rate-limit: "20/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PresignUploadRequest'
+      responses:
+        '200':
+          description: Presigned upload URL generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PresignUploadEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /documents:
+    get:
+      operationId: listDocuments
+      summary: List documents accessible to caller
+      description: Returns metadata for documents owned by or shared with the authenticated user.
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["document:read_own"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: documentType
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentType'
+      responses:
+        '200':
+          description: Documents retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    post:
+      operationId: confirmDocumentUpload
+      summary: Confirm document upload and persist metadata
+      description: Verifies the uploaded object exists in RustFS and creates the Document metadata record. Requires Idempotency-Key.
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["document:upload"]
+      x-rate-limit: "20/min/user"
+      x-idempotency: required
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmDocumentRequest'
+      responses:
+        '201':
+          description: Document metadata saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /documents/{documentId}/download-url:
+    get:
+      operationId: getDocumentDownloadUrl
+      summary: Generate short-lived RustFS presigned GET URL
+      description: Verifies RBAC + ownership/booking access, then returns a 2-minute presigned download URL.
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["document:read_own"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/DocumentIdParam'
+      responses:
+        '200':
+          description: Presigned download URL issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PresignDownloadEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 14. ADMINISTRATION
+  # ============================================================================
+  /admin/dashboard:
+    get:
+      operationId: getAdminDashboard
+      summary: Get platform-wide administrative KPIs
+      description: Returns summary counts of active users, pending verifications, bookings, revenue, and open complaints.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:dashboard:read"]
+      x-rate-limit: "60/min/user"
+      responses:
+        '200':
+          description: Admin dashboard metrics retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDashboardEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /admin/users:
+    get:
+      operationId: adminListUsers
+      summary: List all platform users (Admin)
+      description: Paginated user directory with role, account status, and search filtering.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:users:read"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: role
+          in: query
+          schema:
+            $ref: '#/components/schemas/UserRole'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/AccountStatus'
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Users retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /admin/users/{userId}/status:
+    patch:
+      operationId: adminUpdateUserStatus
+      summary: Suspend or reactivate a user account
+      description: Changes a user's account status (ACTIVE, SUSPENDED), revokes sessions on suspension, and writes an audit event.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:users:write"]
+      x-rate-limit: "20/min/user"
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status:
+                  $ref: '#/components/schemas/AccountStatus'
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 500
+      responses:
+        '200':
+          description: User status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /admin/verifications/nurses/{nurseId}:
+    post:
+      operationId: adminVerifyNurse
+      summary: Approve or reject nurse credential verification
+      description: Transitions a nurse's verificationStatus to VERIFIED or REJECTED with notes and audit logging.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:verifications:write"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/NurseIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationDecisionRequest'
+      responses:
+        '200':
+          description: Nurse verification decision recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NurseProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /admin/verifications/agencies/{agencyId}:
+    post:
+      operationId: adminVerifyAgency
+      summary: Approve or reject agency verification
+      description: Transitions an agency's verificationStatus to VERIFIED or REJECTED with notes and audit logging.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:verifications:write"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/AgencyIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationDecisionRequest'
+      responses:
+        '200':
+          description: Agency verification decision recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgencyProfileEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /admin/bookings:
+    get:
+      operationId: adminListBookings
+      summary: Monitor all platform bookings (Admin)
+      description: Returns paginated bookings across all patients, nurses, and agencies with status and date filters.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:bookings:read"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/BookingStatus'
+      responses:
+        '200':
+          description: All bookings retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /admin/complaints:
+    get:
+      operationId: adminListComplaints
+      summary: List customer and provider complaints
+      description: Returns paginated support complaints and dispute tickets for administrative resolution.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:complaints:read"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [OPEN, INVESTIGATING, RESOLVED, DISMISSED]
+      responses:
+        '200':
+          description: Complaints retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplaintListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /admin/reviews/{reviewId}/moderate:
+    patch:
+      operationId: adminModerateReview
+      summary: Moderate a reported review
+      description: Approves, hides, or removes a flagged review and logs an audit event.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:reviews:moderate"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/ReviewIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [moderationStatus, reason]
+              properties:
+                moderationStatus:
+                  type: string
+                  enum: [PUBLISHED, HIDDEN, REMOVED]
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 500
+      responses:
+        '200':
+          description: Review moderated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /admin/settings:
+    get:
+      operationId: adminGetPlatformSettings
+      summary: Get platform commission and operational settings
+      description: Returns current platform commission percentage, cancellation window, and feature flags.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:settings:read"]
+      x-rate-limit: "60/min/user"
+      responses:
+        '200':
+          description: Platform settings retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformSettingsEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+    patch:
+      operationId: adminUpdatePlatformSettings
+      summary: Update platform commission and operational settings
+      description: Updates platform commission rate or policy thresholds. Recorded in audit trail.
+      tags: [Administration]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["admin:settings:write"]
+      x-rate-limit: "10/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePlatformSettingsRequest'
+      responses:
+        '200':
+          description: Platform settings updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformSettingsEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 15. LOGGING
+  # ============================================================================
+  /ops/logs:
+    get:
+      operationId: queryOperationalLogs
+      summary: Query structured operational logs
+      description: Searches sanitized operational logs by level, service, requestId, and time range. Secrets and PII are redacted.
+      tags: [Logging]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["ops:logs:read"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: level
+          in: query
+          schema:
+            type: string
+            enum: [debug, info, warn, error, fatal]
+        - name: requestId
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Operational logs retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsLogListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /ops/metrics:
+    get:
+      operationId: getOperationalMetrics
+      summary: Get service operational metrics
+      description: Returns request latency percentiles, error rates, cache hit ratios, and queue depths.
+      tags: [Logging]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["ops:metrics:read"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - name: windowMinutes
+          in: query
+          schema:
+            type: integer
+            minimum: 5
+            maximum: 1440
+            default: 60
+      responses:
+        '200':
+          description: Operational metrics retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpsMetricsEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 16. AUDITING
+  # ============================================================================
+  /audit/events:
+    get:
+      operationId: listAuditEvents
+      summary: Search immutable audit events
+      description: Queries tamper-evident audit events by actorId, action, resourceType, and time range.
+      tags: [Auditing]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["audit:events:read"]
+      x-rate-limit: "30/min/user"
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: actorId
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: resourceType
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Audit events retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventListEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /audit/events/{eventId}:
+    get:
+      operationId: getAuditEventById
+      summary: Get single audit event with integrity hash
+      description: Returns full before/after diff metadata and SHA-256 hash chain fields for a specific audit event.
+      tags: [Auditing]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["audit:events:read"]
+      x-rate-limit: "60/min/user"
+      parameters:
+        - $ref: '#/components/parameters/EventIdParam'
+      responses:
+        '200':
+          description: Audit event retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /audit/export:
+    post:
+      operationId: exportAuditEvents
+      summary: Export filtered audit events
+      description: Generates a signed JSON/CSV audit export bundle stored in RustFS and returns a short-lived download URL.
+      tags: [Auditing]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["audit:events:export"]
+      x-rate-limit: "5/min/user"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format, from, to]
+              properties:
+                format:
+                  type: string
+                  enum: [JSON, CSV]
+                from:
+                  type: string
+                  format: date-time
+                to:
+                  type: string
+                  format: date-time
+      responses:
+        '200':
+          description: Audit export generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PresignDownloadEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  # ============================================================================
+  # 17. REPORTING
+  # ============================================================================
+  /reports/financial:
+    get:
+      operationId: getFinancialReport
+      summary: Get platform financial and commission report (Admin)
+      description: Returns gross booking volume, platform commission, refunds, and payouts for the requested date range.
+      tags: [Reporting]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["report:financial:read"]
+      x-rate-limit: "20/min/user"
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Financial report retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialReportEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+  /reports/agency:
+    get:
+      operationId: getAgencyReport
+      summary: Get agency performance and commission report
+      description: Returns booking completion rate, nurse utilization, revenue, and commission breakdown for the authenticated agency.
+      tags: [Reporting]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      x-required-permissions: ["report:agency:read_own"]
+      x-rate-limit: "20/min/user"
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Agency report retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgencyReportEnvelope'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalServerError' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived JWT access token passed in the Authorization header (`Bearer <token>`).
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: cb_access_token
+      description: HTTP-only, Secure, SameSite=Lax session cookie issued by `/auth/login`, `/auth/register`, or `/auth/refresh`.
+
+  parameters:
+    CursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque base64url cursor from previous page's `pagination.nextCursor`.
+      schema:
+        type: string
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Maximum items per page (1-100).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique client-generated key (16-128 chars, e.g. UUIDv4) to guarantee safe retries for 24 hours.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+    OAuthProviderParam:
+      name: provider
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [google, apple]
+    ProfileIdParam:
+      name: profileId
+      in: path
+      required: true
+      schema:
+        type: string
+    NurseIdParam:
+      name: nurseId
+      in: path
+      required: true
+      schema:
+        type: string
+    AgencyIdParam:
+      name: agencyId
+      in: path
+      required: true
+      schema:
+        type: string
+    CategoryIdParam:
+      name: categoryId
+      in: path
+      required: true
+      schema:
+        type: string
+    BookingIdParam:
+      name: bookingId
+      in: path
+      required: true
+      schema:
+        type: string
+    PaymentIdParam:
+      name: paymentId
+      in: path
+      required: true
+      schema:
+        type: string
+    ReviewIdParam:
+      name: reviewId
+      in: path
+      required: true
+      schema:
+        type: string
+    NotificationIdParam:
+      name: notificationId
+      in: path
+      required: true
+      schema:
+        type: string
+    DocumentIdParam:
+      name: documentId
+      in: path
+      required: true
+      schema:
+        type: string
+    UserIdParam:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+    EventIdParam:
+      name: eventId
+      in: path
+      required: true
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Bad Request — validation or malformed payload error (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://api.carebridge.local/errors/validation-error
+            title: Validation Failed
+            status: 400
+            detail: One or more request fields failed validation.
+            instance: /api/v1/bookings
+            code: VALIDATION_ERROR
+            requestId: req_01JFC8Z2K9M4P7Q3R8S1T2V4W5
+            timestamp: "2026-12-16T19:15:00.000Z"
+            errors:
+              - field: scheduledStart
+                location: body
+                code: INVALID_FORMAT
+                message: scheduledStart must be a valid ISO-8601 UTC timestamp
+    Unauthorized:
+      description: Unauthorized — missing, expired, or invalid authentication credentials (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://api.carebridge.local/errors/auth-token-invalid
+            title: Unauthorized
+            status: 401
+            detail: Authentication token is missing or expired.
+            instance: /api/v1/users/me
+            code: AUTH_TOKEN_INVALID
+            requestId: req_01JFC8Z2K9M4P7Q3R8S1T2V4W5
+            timestamp: "2026-12-16T19:15:00.000Z"
+    Forbidden:
+      description: Forbidden — insufficient RBAC permissions or resource ownership violation (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://api.carebridge.local/errors/forbidden
+            title: Forbidden
+            status: 403
+            detail: Caller lacks required permission for this operation.
+            instance: /api/v1/admin/dashboard
+            code: FORBIDDEN_INSUFFICIENT_PERMISSIONS
+            requestId: req_01JFC8Z2K9M4P7Q3R8S1T2V4W5
+            timestamp: "2026-12-16T19:15:00.000Z"
+    NotFound:
+      description: Not Found — requested resource does not exist (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://api.carebridge.local/errors/not-found
+            title: Resource Not Found
+            status: 404
+            detail: The requested resource was not found.
+            instance: /api/v1/bookings/bkg_missing
+            code: RESOURCE_NOT_FOUND
+            requestId: req_01JFC8Z2K9M4P7Q3R8S1T2V4W5
+            timestamp: "2026-12-16T19:15:00.000Z"
+    Conflict:
+      description: Conflict — duplicate unique value, invalid state transition, or idempotency conflict (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://api.carebridge.local/errors/invalid-state-transition
+            title: Conflict
+            status: 409
+            detail: Booking cannot transition from COMPLETED to CANCELLED.
+            instance: /api/v1/bookings/bkg_123/cancel
+            code: INVALID_STATE_TRANSITION
+            requestId: req_01JFC8Z2K9M4P7Q3R8S1T2V4W5
+            timestamp: "2026-12-16T19:15:00.000Z"
+    TooManyRequests:
+      description: Too Many Requests — sliding-window rate limit exceeded (RFC 9457)
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://api.carebridge.local/errors/rate-limit-exceeded
+            title: Too Many Requests
+            status: 429
+            detail: Rate limit exceeded. Retry after 42 seconds.
+            instance: /api/v1/auth/login
+            code: RATE_LIMIT_EXCEEDED
+            requestId: req_01JFC8Z2K9M4P7Q3R8S1T2V4W5
+            timestamp: "2026-12-16T19:15:00.000Z"
+    InternalServerError:
+      description: Internal Server Error — unexpected unhandled server failure (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: https://api.carebridge.local/errors/internal-server-error
+            title: Internal Server Error
+            status: 500
+            detail: An unexpected error occurred. Reference requestId when contacting support.
+            instance: /api/v1/payments/orders
+            code: INTERNAL_SERVER_ERROR
+            requestId: req_01JFC8Z2K9M4P7Q3R8S1T2V4W5
+            timestamp: "2026-12-16T19:15:00.000Z"
+
+  schemas:
+    # --- Shared Infrastructure Schemas ---
+    ResponseMeta:
+      type: object
+      required: [requestId, timestamp]
+      properties:
+        requestId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+
+    PaginationMeta:
+      type: object
+      required: [hasMore, limit]
+      properties:
+        nextCursor:
+          type: [string, "null"]
+        prevCursor:
+          type: [string, "null"]
+        hasMore:
+          type: boolean
+        limit:
+          type: integer
+        totalCount:
+          type: integer
+
+    FieldError:
+      type: object
+      required: [field, location, code, message]
+      properties:
+        field:
+          type: string
+        location:
+          type: string
+          enum: [body, query, path, header]
+        code:
+          type: string
+        message:
+          type: string
+
+    ProblemDetails:
+      type: object
+      required: [type, title, status, detail, instance, code, requestId, timestamp]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        requestId:
+          type: string
+        traceId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    MessageEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [message]
+          properties:
+            message:
+              type: string
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    # --- Enums ---
+    UserRole:
+      type: string
+      enum: [PATIENT, NURSE, AGENCY_ADMIN, AGENCY_STAFF, PLATFORM_ADMIN, OPS_AUDITOR]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED, PENDING_VERIFICATION]
+    VerificationStatus:
+      type: string
+      enum: [PENDING_VERIFICATION, VERIFIED, REJECTED, EXPIRED]
+    BookingStatus:
+      type: string
+      enum: [PENDING_ACCEPTANCE, ACCEPTED, REJECTED, CONFIRMED, IN_PROGRESS, COMPLETED, CANCELLED]
+    PaymentStatus:
+      type: string
+      enum: [CREATED, AUTHORIZED, CAPTURED, FAILED, REFUNDED, PARTIALLY_REFUNDED]
+    DocumentType:
+      type: string
+      enum: [NURSING_LICENSE, QUALIFICATION_CERT, GOVERNMENT_ID, AGENCY_REGISTRATION, MEDICAL_RECORD, PROFILE_AVATAR]
+
+    # --- Health ---
+    HealthStatus:
+      type: object
+      required: [status, service, version, uptimeSeconds, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        service:
+          type: string
+        version:
+          type: string
+        uptimeSeconds:
+          type: number
+        timestamp:
+          type: string
+          format: date-time
+
+    ReadinessStatus:
+      type: object
+      required: [status, checks, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [ready, degraded]
+        checks:
+          type: object
+          properties:
+            mongodb:
+              type: string
+              enum: [up, down]
+            redis:
+              type: string
+              enum: [up, down]
+            rustfs:
+              type: string
+              enum: [up, down]
+        timestamp:
+          type: string
+          format: date-time
+
+    # --- Auth & Users ---
+    RegisterRequest:
+      type: object
+      required: [username, email, password, fullName, role]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: "^[a-zA-Z0-9_]+$"
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+        role:
+          type: string
+          enum: [PATIENT, NURSE, AGENCY_ADMIN]
+        phone:
+          type: string
+          maxLength: 20
+
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          description: Username or email address.
+        password:
+          type: string
+          minLength: 1
+
+    User:
+      type: object
+      required: [id, username, email, fullName, role, status, emailVerified, createdAt]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        phone:
+          type: [string, "null"]
+        role:
+          $ref: '#/components/schemas/UserRole'
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        emailVerified:
+          type: boolean
+        linkedProviders:
+          type: array
+          items:
+            type: string
+            enum: [google, apple]
+        createdAt:
+          type: string
+          format: date-time
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+        phone:
+          type: string
+          maxLength: 20
+        avatarDocumentId:
+          type: string
+
+    AuthResponseEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [accessToken, expiresInSeconds, user]
+          properties:
+            accessToken:
+              type: string
+            expiresInSeconds:
+              type: integer
+            user:
+              $ref: '#/components/schemas/User'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    OAuthAuthorizeEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [authorizationUrl, state]
+          properties:
+            authorizationUrl:
+              type: string
+              format: uri
+            state:
+              type: string
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    AuthSession:
+      type: object
+      required: [id, deviceSummary, ipMasked, createdAt, lastUsedAt, current]
+      properties:
+        id:
+          type: string
+        deviceSummary:
+          type: string
+        ipMasked:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+
+    SessionListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuthSession'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    UserEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/User'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    UserListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    # --- Patients ---
+    PatientProfile:
+      type: object
+      required: [id, userId, fullName, relationship, allergies, consentAccepted, createdAt]
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        fullName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        gender:
+          type: string
+          enum: [FEMALE, MALE, OTHER, PREFER_NOT_TO_SAY]
+        relationship:
+          type: string
+          enum: [SELF, PARENT, SPOUSE, CHILD, OTHER]
+        bloodGroup:
+          type: string
+        allergies:
+          type: array
+          items:
+            type: string
+        medicalHistorySummary:
+          type: string
+        emergencyContactName:
+          type: string
+        emergencyContactPhone:
+          type: string
+        consentAccepted:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    CreatePatientProfileRequest:
+      type: object
+      required: [fullName, relationship, consentAccepted]
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+        dateOfBirth:
+          type: string
+          format: date
+        gender:
+          type: string
+          enum: [FEMALE, MALE, OTHER, PREFER_NOT_TO_SAY]
+        relationship:
+          type: string
+          enum: [SELF, PARENT, SPOUSE, CHILD, OTHER]
+        bloodGroup:
+          type: string
+        allergies:
+          type: array
+          items:
+            type: string
+        medicalHistorySummary:
+          type: string
+          maxLength: 2000
+        emergencyContactName:
+          type: string
+        emergencyContactPhone:
+          type: string
+        consentAccepted:
+          type: boolean
+
+    UpdatePatientProfileRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+        allergies:
+          type: array
+          items:
+            type: string
+        medicalHistorySummary:
+          type: string
+          maxLength: 2000
+        emergencyContactName:
+          type: string
+        emergencyContactPhone:
+          type: string
+
+    PatientProfileEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PatientProfile'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    PatientProfileListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PatientProfile'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    FamilyMember:
+      type: object
+      required: [id, profileId, fullName, relationship, phone]
+      properties:
+        id:
+          type: string
+        profileId:
+          type: string
+        fullName:
+          type: string
+        relationship:
+          type: string
+        phone:
+          type: string
+        canManageBookings:
+          type: boolean
+
+    FamilyMemberInput:
+      type: object
+      required: [fullName, relationship, phone]
+      properties:
+        fullName:
+          type: string
+        relationship:
+          type: string
+        phone:
+          type: string
+        canManageBookings:
+          type: boolean
+          default: false
+
+    FamilyMemberEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/FamilyMember'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    FamilyMemberListEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FamilyMember'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    Address:
+      type: object
+      required: [id, label, line1, city, state, postalCode, country]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        line1:
+          type: string
+        line2:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        postalCode:
+          type: string
+        country:
+          type: string
+        isDefault:
+          type: boolean
+
+    AddressInput:
+      type: object
+      required: [label, line1, city, state, postalCode, country]
+      properties:
+        label:
+          type: string
+        line1:
+          type: string
+        line2:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        postalCode:
+          type: string
+        country:
+          type: string
+          default: IN
+        isDefault:
+          type: boolean
+          default: false
+
+    AddressEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/Address'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    AddressListEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Address'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    # --- Nurses & Agencies ---
+    NurseProfile:
+      type: object
+      required: [id, userId, fullName, qualifications, experienceYears, specializations, languages, serviceAreas, verificationStatus, hourlyRateMinor, averageRating, reviewCount]
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        agencyId:
+          type: [string, "null"]
+        fullName:
+          type: string
+        bio:
+          type: string
+        qualifications:
+          type: array
+          items:
+            type: string
+        licenseNumberMasked:
+          type: string
+        licenseExpiresAt:
+          type: string
+          format: date
+        experienceYears:
+          type: integer
+        specializations:
+          type: array
+          items:
+            type: string
+        languages:
+          type: array
+          items:
+            type: string
+        serviceAreas:
+          type: array
+          items:
+            type: string
+        verificationStatus:
+          $ref: '#/components/schemas/VerificationStatus'
+        hourlyRateMinor:
+          type: integer
+        averageRating:
+          type: number
+        reviewCount:
+          type: integer
+
+    RegisterNurseRequest:
+      type: object
+      required: [licenseNumber, licenseExpiresAt, qualifications, experienceYears, specializations, languages, serviceAreas, hourlyRateMinor]
+      properties:
+        licenseNumber:
+          type: string
+          minLength: 4
+          maxLength: 50
+        licenseExpiresAt:
+          type: string
+          format: date
+        qualifications:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        experienceYears:
+          type: integer
+          minimum: 0
+          maximum: 60
+        specializations:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        languages:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        serviceAreas:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        hourlyRateMinor:
+          type: integer
+          minimum: 10000
+        bio:
+          type: string
+          maxLength: 1500
+
+    UpdateNurseRequest:
+      type: object
+      properties:
+        bio:
+          type: string
+          maxLength: 1500
+        languages:
+          type: array
+          items:
+            type: string
+        serviceAreas:
+          type: array
+          items:
+            type: string
+        hourlyRateMinor:
+          type: integer
+          minimum: 10000
+
+    NurseProfileEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/NurseProfile'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    NurseProfileListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/NurseProfile'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    ProviderServiceItem:
+      type: object
+      required: [categoryId, hourlyRateMinor, active]
+      properties:
+        categoryId:
+          type: string
+        hourlyRateMinor:
+          type: integer
+          minimum: 10000
+        active:
+          type: boolean
+
+    UpdateProviderServicesRequest:
+      type: object
+      required: [services]
+      properties:
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderServiceItem'
+
+    ProviderServicesEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderServiceItem'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    AvailabilitySlot:
+      type: object
+      required: [dayOfWeek, startTime, endTime]
+      properties:
+        dayOfWeek:
+          type: integer
+          minimum: 0
+          maximum: 6
+        startTime:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+        endTime:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+
+    UpdateAvailabilityRequest:
+      type: object
+      required: [weeklySlots]
+      properties:
+        weeklySlots:
+          type: array
+          items:
+            $ref: '#/components/schemas/AvailabilitySlot'
+        blackoutDates:
+          type: array
+          items:
+            type: string
+            format: date
+
+    AvailabilityEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/UpdateAvailabilityRequest'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    AgencyProfile:
+      type: object
+      required: [id, ownerUserId, name, registrationNumber, city, serviceAreas, verificationStatus, averageRating, reviewCount]
+      properties:
+        id:
+          type: string
+        ownerUserId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        registrationNumber:
+          type: string
+        city:
+          type: string
+        serviceAreas:
+          type: array
+          items:
+            type: string
+        verificationStatus:
+          $ref: '#/components/schemas/VerificationStatus'
+        activeNurseCount:
+          type: integer
+        averageRating:
+          type: number
+        reviewCount:
+          type: integer
+
+    RegisterAgencyRequest:
+      type: object
+      required: [name, registrationNumber, city, serviceAreas]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 2000
+        registrationNumber:
+          type: string
+          minLength: 4
+          maxLength: 80
+        city:
+          type: string
+        serviceAreas:
+          type: array
+          minItems: 1
+          items:
+            type: string
+
+    UpdateAgencyRequest:
+      type: object
+      properties:
+        description:
+          type: string
+          maxLength: 2000
+        serviceAreas:
+          type: array
+          items:
+            type: string
+
+    AgencyProfileEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AgencyProfile'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    AgencyStaffMember:
+      type: object
+      required: [id, userId, email, fullName, staffRole, createdAt]
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        staffRole:
+          type: string
+          enum: [COORDINATOR, MANAGER]
+        createdAt:
+          type: string
+          format: date-time
+
+    AddAgencyStaffRequest:
+      type: object
+      required: [email, fullName, staffRole]
+      properties:
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        staffRole:
+          type: string
+          enum: [COORDINATOR, MANAGER]
+
+    AgencyStaffEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AgencyStaffMember'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    AgencyStaffListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgencyStaffMember'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    # --- Services & Marketplace ---
+    ServiceCategory:
+      type: object
+      required: [id, slug, name, description, requiredQualifications, minHourlyRateMinor, active]
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        requiredQualifications:
+          type: array
+          items:
+            type: string
+        minHourlyRateMinor:
+          type: integer
+        active:
+          type: boolean
+
+    CreateServiceCategoryRequest:
+      type: object
+      required: [slug, name, description, requiredQualifications, minHourlyRateMinor]
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        requiredQualifications:
+          type: array
+          items:
+            type: string
+        minHourlyRateMinor:
+          type: integer
+          minimum: 10000
+
+    UpdateServiceCategoryRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        minHourlyRateMinor:
+          type: integer
+        active:
+          type: boolean
+
+    ServiceCategoryEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ServiceCategory'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    ServiceCategoryListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceCategory'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    ProviderSummary:
+      type: object
+      required: [id, providerType, displayName, city, verified, hourlyRateMinor, averageRating, reviewCount]
+      properties:
+        id:
+          type: string
+        providerType:
+          type: string
+          enum: [NURSE, AGENCY]
+        displayName:
+          type: string
+        city:
+          type: string
+        verified:
+          type: boolean
+        specializations:
+          type: array
+          items:
+            type: string
+        hourlyRateMinor:
+          type: integer
+        averageRating:
+          type: number
+        reviewCount:
+          type: integer
+
+    ProviderSummaryListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderSummary'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    ProviderCompareEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderSummary'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    # --- Bookings ---
+    Booking:
+      type: object
+      required: [id, patientUserId, patientProfileId, providerType, providerId, categoryId, status, scheduledStart, scheduledEnd, totalAmountMinor, platformFeeMinor, createdAt]
+      properties:
+        id:
+          type: string
+        patientUserId:
+          type: string
+        patientProfileId:
+          type: string
+        providerType:
+          type: string
+          enum: [NURSE, AGENCY]
+        providerId:
+          type: string
+        assignedNurseId:
+          type: [string, "null"]
+        categoryId:
+          type: string
+        addressId:
+          type: string
+        bookingMode:
+          type: string
+          enum: [ONE_TIME, HOURLY, DAILY, CARE_24H, LONG_TERM]
+        status:
+          $ref: '#/components/schemas/BookingStatus'
+        scheduledStart:
+          type: string
+          format: date-time
+        scheduledEnd:
+          type: string
+          format: date-time
+        careNotes:
+          type: string
+        totalAmountMinor:
+          type: integer
+        platformFeeMinor:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    CreateBookingRequest:
+      type: object
+      required: [patientProfileId, providerType, providerId, categoryId, addressId, bookingMode, scheduledStart, scheduledEnd]
+      properties:
+        patientProfileId:
+          type: string
+        providerType:
+          type: string
+          enum: [NURSE, AGENCY]
+        providerId:
+          type: string
+        categoryId:
+          type: string
+        addressId:
+          type: string
+        bookingMode:
+          type: string
+          enum: [ONE_TIME, HOURLY, DAILY, CARE_24H, LONG_TERM]
+        scheduledStart:
+          type: string
+          format: date-time
+        scheduledEnd:
+          type: string
+          format: date-time
+        careNotes:
+          type: string
+          maxLength: 2000
+
+    BookingEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/Booking'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    BookingListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Booking'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    # --- Payments ---
+    PaymentOrderEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [paymentId, razorpayOrderId, amountMinor, currency, keyId]
+          properties:
+            paymentId:
+              type: string
+            razorpayOrderId:
+              type: string
+            amountMinor:
+              type: integer
+            currency:
+              type: string
+              enum: [INR]
+            keyId:
+              type: string
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    VerifyPaymentRequest:
+      type: object
+      required: [paymentId, razorpayOrderId, razorpayPaymentId, razorpaySignature]
+      properties:
+        paymentId:
+          type: string
+        razorpayOrderId:
+          type: string
+        razorpayPaymentId:
+          type: string
+        razorpaySignature:
+          type: string
+
+    PaymentTransaction:
+      type: object
+      required: [id, bookingId, amountMinor, currency, status, createdAt]
+      properties:
+        id:
+          type: string
+        bookingId:
+          type: string
+        amountMinor:
+          type: integer
+        currency:
+          type: string
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        razorpayOrderId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    PaymentTransactionEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PaymentTransaction'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    PaymentTransactionListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentTransaction'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    PayoutRecord:
+      type: object
+      required: [id, recipientType, recipientId, grossAmountMinor, commissionMinor, netAmountMinor, status, createdAt]
+      properties:
+        id:
+          type: string
+        recipientType:
+          type: string
+          enum: [NURSE, AGENCY]
+        recipientId:
+          type: string
+        grossAmountMinor:
+          type: integer
+        commissionMinor:
+          type: integer
+        netAmountMinor:
+          type: integer
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, SETTLED]
+        createdAt:
+          type: string
+          format: date-time
+
+    PayoutListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayoutRecord'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    # --- Reviews & Notifications ---
+    Review:
+      type: object
+      required: [id, bookingId, providerId, rating, comment, moderationStatus, createdAt]
+      properties:
+        id:
+          type: string
+        bookingId:
+          type: string
+        providerId:
+          type: string
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+        moderationStatus:
+          type: string
+          enum: [PUBLISHED, HIDDEN, REMOVED]
+        createdAt:
+          type: string
+          format: date-time
+
+    CreateReviewRequest:
+      type: object
+      required: [bookingId, rating, comment]
+      properties:
+        bookingId:
+          type: string
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          minLength: 5
+          maxLength: 1000
+
+    ReviewEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/Review'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    ReviewListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Review'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    Notification:
+      type: object
+      required: [id, type, title, body, read, createdAt]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    NotificationEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/Notification'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    NotificationListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    # --- Documents (RustFS) ---
+    PresignUploadRequest:
+      type: object
+      required: [fileName, mimeType, sizeBytes, documentType]
+      properties:
+        fileName:
+          type: string
+          maxLength: 180
+        mimeType:
+          type: string
+          enum: [application/pdf, image/jpeg, image/png, image/webp]
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+        documentType:
+          $ref: '#/components/schemas/DocumentType'
+
+    PresignUploadEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [uploadUrl, objectKey, expiresAt]
+          properties:
+            uploadUrl:
+              type: string
+              format: uri
+            objectKey:
+              type: string
+            expiresAt:
+              type: string
+              format: date-time
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    ConfirmDocumentRequest:
+      type: object
+      required: [objectKey, documentType, fileName, mimeType, sizeBytes]
+      properties:
+        objectKey:
+          type: string
+        documentType:
+          $ref: '#/components/schemas/DocumentType'
+        fileName:
+          type: string
+        mimeType:
+          type: string
+        sizeBytes:
+          type: integer
+
+    DocumentRecord:
+      type: object
+      required: [id, ownerUserId, documentType, fileName, mimeType, sizeBytes, createdAt]
+      properties:
+        id:
+          type: string
+        ownerUserId:
+          type: string
+        documentType:
+          $ref: '#/components/schemas/DocumentType'
+        fileName:
+          type: string
+        mimeType:
+          type: string
+        sizeBytes:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    DocumentEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/DocumentRecord'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    DocumentListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentRecord'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    PresignDownloadEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [downloadUrl, expiresAt]
+          properties:
+            downloadUrl:
+              type: string
+              format: uri
+            expiresAt:
+              type: string
+              format: date-time
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    # --- Admin, Logging, Auditing, Reporting ---
+    AdminDashboardEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [totalUsers, pendingNurseVerifications, pendingAgencyVerifications, activeBookings, openComplaints, grossRevenueMinor]
+          properties:
+            totalUsers:
+              type: integer
+            pendingNurseVerifications:
+              type: integer
+            pendingAgencyVerifications:
+              type: integer
+            activeBookings:
+              type: integer
+            openComplaints:
+              type: integer
+            grossRevenueMinor:
+              type: integer
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    VerificationDecisionRequest:
+      type: object
+      required: [decision, notes]
+      properties:
+        decision:
+          type: string
+          enum: [VERIFIED, REJECTED]
+        notes:
+          type: string
+          minLength: 3
+          maxLength: 1000
+
+    ComplaintRecord:
+      type: object
+      required: [id, bookingId, reporterUserId, subject, status, createdAt]
+      properties:
+        id:
+          type: string
+        bookingId:
+          type: string
+        reporterUserId:
+          type: string
+        subject:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, INVESTIGATING, RESOLVED, DISMISSED]
+        createdAt:
+          type: string
+          format: date-time
+
+    ComplaintListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplaintRecord'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    PlatformSettings:
+      type: object
+      required: [platformCommissionPercent, freeCancellationHours, maintenanceMode]
+      properties:
+        platformCommissionPercent:
+          type: number
+          minimum: 0
+          maximum: 50
+        freeCancellationHours:
+          type: integer
+          minimum: 0
+        maintenanceMode:
+          type: boolean
+
+    UpdatePlatformSettingsRequest:
+      type: object
+      properties:
+        platformCommissionPercent:
+          type: number
+          minimum: 0
+          maximum: 50
+        freeCancellationHours:
+          type: integer
+          minimum: 0
+        maintenanceMode:
+          type: boolean
+
+    PlatformSettingsEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PlatformSettings'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    OpsLogEntry:
+      type: object
+      required: [id, timestamp, level, service, message, requestId]
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        level:
+          type: string
+          enum: [debug, info, warn, error, fatal]
+        service:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+
+    OpsLogListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpsLogEntry'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    OpsMetricsEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [requestCount, errorRatePercent, p95LatencyMs, redisCacheHitRatePercent]
+          properties:
+            requestCount:
+              type: integer
+            errorRatePercent:
+              type: number
+            p95LatencyMs:
+              type: number
+            redisCacheHitRatePercent:
+              type: number
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    AuditEvent:
+      type: object
+      required: [id, timestamp, actorId, actorRole, action, resourceType, resourceId, requestId, eventHash]
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        actorId:
+          type: string
+        actorRole:
+          type: string
+        action:
+          type: string
+        resourceType:
+          type: string
+        resourceId:
+          type: string
+        requestId:
+          type: string
+        previousHash:
+          type: [string, "null"]
+        eventHash:
+          type: string
+
+    AuditEventEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AuditEvent'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    AuditEventListEnvelope:
+      type: object
+      required: [data, pagination, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    FinancialReportEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [grossVolumeMinor, platformCommissionMinor, refundsMinor, netPayoutsMinor, currency]
+          properties:
+            grossVolumeMinor:
+              type: integer
+            platformCommissionMinor:
+              type: integer
+            refundsMinor:
+              type: integer
+            netPayoutsMinor:
+              type: integer
+            currency:
+              type: string
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+
+    AgencyReportEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [totalBookings, completedBookings, cancellationRatePercent, grossRevenueMinor, agencyCommissionMinor]
+          properties:
+            totalBookings:
+              type: integer
+            completedBookings:
+              type: integer
+            cancellationRatePercent:
+              type: number
+            grossRevenueMinor:
+              type: integer
+            agencyCommissionMinor:
+              type: integer
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'

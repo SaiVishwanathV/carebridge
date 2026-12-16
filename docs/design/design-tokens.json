@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "meta": {
+    "name": "CareBridge Home Healthcare Design Tokens",
+    "version": "1.0.0",
+    "description": "Design tokens for the Home Healthcare Nurse Marketplace (Tailwind CSS & CSS custom properties compatible).",
+    "accessibilityStandard": "WCAG 2.1 AA"
+  },
+  "color": {
+    "brand": {
+      "primary": {
+        "50": "#EFFCFC",
+        "100": "#D6F6F7",
+        "200": "#B2ECEF",
+        "300": "#7EDCE2",
+        "400": "#41C4CE",
+        "500": "#1AA6B3",
+        "600": "#0E8492",
+        "700": "#0F6976",
+        "800": "#135560",
+        "900": "#144751",
+        "950": "#082D35"
+      },
+      "secondary": {
+        "50": "#F0F5FA",
+        "100": "#DCE7F3",
+        "200": "#C0D4E9",
+        "300": "#95B7DB",
+        "400": "#6392C7",
+        "500": "#3F73B3",
+        "600": "#2E5B97",
+        "700": "#25497B",
+        "800": "#1E3C66",
+        "900": "#172E4F",
+        "950": "#0E1D34"
+      },
+      "accent": {
+        "50": "#FDF4F2",
+        "100": "#FBE7E2",
+        "200": "#F7D3C9",
+        "300": "#F0B3A3",
+        "400": "#E6876E",
+        "500": "#D96245",
+        "600": "#C5482B",
+        "700": "#A43820",
+        "800": "#87311E",
+        "900": "#702C1E"
+      }
+    },
+    "neutral": {
+      "0": "#FFFFFF",
+      "50": "#F8FAFC",
+      "100": "#F1F5F9",
+      "200": "#E2E8F0",
+      "300": "#CBD5E1",
+      "400": "#94A3B8",
+      "500": "#64748B",
+      "600": "#475569",
+      "700": "#334155",
+      "800": "#1E293B",
+      "900": "#0F172A",
+      "950": "#020617"
+    },
+    "semantic": {
+      "success": {
+        "50": "#ECFDF5",
+        "100": "#D1FAE5",
+        "500": "#10B981",
+        "600": "#059669",
+        "700": "#047857",
+        "800": "#065F46"
+      },
+      "warning": {
+        "50": "#FFFBEB",
+        "100": "#FEF3C7",
+        "500": "#F59E0B",
+        "600": "#D97706",
+        "700": "#B45309",
+        "800": "#92400E"
+      },
+      "danger": {
+        "50": "#FEF2F2",
+        "100": "#FEE2E2",
+        "500": "#EF4444",
+        "600": "#DC2626",
+        "700": "#B91C1C",
+        "800": "#991B1B"
+      },
+      "info": {
+        "50": "#EFF6FF",
+        "100": "#DBEAFE",
+        "500": "#3B82F6",
+        "600": "#2563EB",
+        "700": "#1D4ED8",
+        "800": "#1E40AF"
+      }
+    },
+    "surface": {
+      "background": "#F8FAFC",
+      "card": "#FFFFFF",
+      "elevated": "#FFFFFF",
+      "muted": "#F1F5F9",
+      "overlay": "rgba(15, 23, 42, 0.55)"
+    },
+    "text": {
+      "primary": "#0F172A",
+      "secondary": "#475569",
+      "muted": "#64748B",
+      "inverse": "#FFFFFF",
+      "link": "#0E8492",
+      "linkHover": "#0F6976"
+    },
+    "border": {
+      "subtle": "#E2E8F0",
+      "default": "#CBD5E1",
+      "strong": "#94A3B8",
+      "focus": "#0E8492"
+    }
+  },
+  "typography": {
+    "fontFamily": {
+      "display": "'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif",
+      "sans": "'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+      "mono": "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+    },
+    "fontSize": {
+      "xs": { "size": "0.75rem", "lineHeight": "1rem", "letterSpacing": "0.01em" },
+      "sm": { "size": "0.875rem", "lineHeight": "1.25rem", "letterSpacing": "0em" },
+      "base": { "size": "1rem", "lineHeight": "1.5rem", "letterSpacing": "0em" },
+      "lg": { "size": "1.125rem", "lineHeight": "1.75rem", "letterSpacing": "-0.01em" },
+      "xl": { "size": "1.25rem", "lineHeight": "1.75rem", "letterSpacing": "-0.015em" },
+      "2xl": { "size": "1.5rem", "lineHeight": "2rem", "letterSpacing": "-0.02em" },
+      "3xl": { "size": "1.875rem", "lineHeight": "2.25rem", "letterSpacing": "-0.025em" },
+      "4xl": { "size": "2.25rem", "lineHeight": "2.5rem", "letterSpacing": "-0.03em" }
+    },
+    "fontWeight": {
+      "regular": 400,
+      "medium": 500,
+      "semibold": 600,
+      "bold": 700
+    }
+  },
+  "spacing": {
+    "0": "0px",
+    "0.5": "2px",
+    "1": "4px",
+    "1.5": "6px",
+    "2": "8px",
+    "2.5": "10px",
+    "3": "12px",
+    "4": "16px",
+    "5": "20px",
+    "6": "24px",
+    "8": "32px",
+    "10": "40px",
+    "12": "48px",
+    "16": "64px",
+    "20": "80px",
+    "24": "96px"
+  },
+  "borderRadius": {
+    "none": "0px",
+    "xs": "4px",
+    "sm": "6px",
+    "md": "8px",
+    "lg": "12px",
+    "xl": "16px",
+    "2xl": "20px",
+    "full": "9999px"
+  },
+  "elevation": {
+    "none": "none",
+    "xs": "0 1px 2px 0 rgba(15, 23, 42, 0.04)",
+    "sm": "0 1px 3px 0 rgba(15, 23, 42, 0.08), 0 1px 2px -1px rgba(15, 23, 42, 0.04)",
+    "md": "0 4px 6px -1px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.04)",
+    "lg": "0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -4px rgba(15, 23, 42, 0.04)",
+    "xl": "0 20px 25px -5px rgba(15, 23, 42, 0.10), 0 8px 10px -6px rgba(15, 23, 42, 0.05)",
+    "focusRing": "0 0 0 3px rgba(14, 132, 146, 0.28)"
+  },
+  "breakpoints": {
+    "xs": "375px",
+    "sm": "640px",
+    "md": "768px",
+    "lg": "1024px",
+    "xl": "1280px",
+    "2xl": "1536px"
+  },
+  "layout": {
+    "containerMaxWidth": "1280px",
+    "sidebarWidth": "260px",
+    "sidebarCollapsedWidth": "72px",
+    "topbarHeight": "64px",
+    "gridColumns": {
+      "mobile": 4,
+      "tablet": 8,
+      "desktop": 12
+    },
+    "gutter": {
+      "mobile": "16px",
+      "tablet": "24px",
+      "desktop": "24px"
+    }
+  },
+  "zIndex": {
+    "base": 0,
+    "sticky": 20,
+    "header": 30,
+    "drawer": 40,
+    "modal": 50,
+    "toast": 60,
+    "tooltip": 70
+  }
+}
