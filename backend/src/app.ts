@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { env } from './config/env';
 import { requestIdMiddleware } from './common/middleware/requestId';
+import { rateLimit } from './common/middleware/rateLimit';
 import { errorHandler, notFoundError } from './common/errors';
 import { authRouter, usersRouter } from './modules/auth/auth.routes';
 import { patientsRouter } from './modules/patients/patients.routes';
@@ -31,6 +32,14 @@ export function createApp() {
   );
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
+
+  // Rate limiting (Redis-backed with in-memory fallback)
+  app.use('/api/v1/auth/login', rateLimit({ windowSeconds: 60, maxRequests: 10, keyPrefix: 'auth_login' }));
+  app.use('/api/v1/auth/register', rateLimit({ windowSeconds: 60, maxRequests: 10, keyPrefix: 'auth_register' }));
+  app.use('/api/v1/auth/refresh', rateLimit({ windowSeconds: 60, maxRequests: 30, keyPrefix: 'auth_refresh' }));
+  app.use('/api/v1/auth/forgot-password', rateLimit({ windowSeconds: 60, maxRequests: 5, keyPrefix: 'auth_forgot' }));
+  app.use('/api/v1/auth/reset-password', rateLimit({ windowSeconds: 60, maxRequests: 5, keyPrefix: 'auth_reset' }));
+  app.use('/api/v1', rateLimit({ windowSeconds: 60, maxRequests: 120, keyPrefix: 'api_global' }));
 
   // Mount /api/v1 routers
   app.use('/api/v1', healthRouter);

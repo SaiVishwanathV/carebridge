@@ -3,6 +3,7 @@ import { env } from './config/env';
 import { connectMongoDB, disconnectMongoDB } from './config/database';
 import { disconnectRedis, getRedisClient } from './config/redis';
 import { ensureBucketExists } from './config/storage';
+import { verifyMailer } from './config/mailer';
 import { seedDatabase } from './db/seed/seed';
 import { logger } from './common/logger';
 
@@ -18,6 +19,7 @@ async function start() {
   }
 
   await ensureBucketExists();
+  void verifyMailer();
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {

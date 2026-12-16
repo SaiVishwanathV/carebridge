@@ -6,6 +6,7 @@ import type { AuthTokenResponse, AuthUserDTO, UserRole } from '@carebridge/share
 import { v4 as uuidv4 } from 'uuid';
 import { env } from '../../config/env';
 import { getRedisClient } from '../../config/redis';
+import { sendMail } from '../../config/mailer';
 import { logger } from '../../common/logger';
 import {
   conflictError,
@@ -293,6 +294,7 @@ export async function registerUser(
 
   await createRoleProfileSkeleton(user, input.role, input.phone);
   const authResponse = await createSessionAndTokens(user, req, res);
+  await sendVerificationEmail(user);
 
   await emitSecurityEvent({
     userId: user._id,
@@ -371,10 +373,28 @@ export async function loginUser(
     throw forbiddenError('AUTH_ACCOUNT_DEACTIVATED', 'Your account has been deactivated.');
   }
 
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    await emitSecurityEvent({
+      userId: user._id,
+      email: user.email,
+      eventType: 'LOGIN_BLOCKED_LOCKED',
+      req,
+      success: false,
+      detail: 'Login attempt during temporary brute-force lockout',
+    });
+    throw forbiddenError(
+      'AUTH_ACCOUNT_LOCKED',
+      'Too many failed login attempts. Please try again in 15 minutes.'
+    );
+  }
+
   const passwordValid = await bcrypt.compare(input.password, user.passwordHash);
   if (!passwordValid) {
     await recordLoginFailure(throttleIp, normalizedIdentifier);
     user.failedLoginAttempts += 1;
+    if (user.failedLoginAttempts >= 5) {
+      user.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+    }
     await user.save();
 
     await emitSecurityEvent({
@@ -811,4 +831,277 @@ export async function updateCurrentUserProfile(
   });
 
   return toAuthUserDTO(user);
+}
+
+const inMemoryEmailVerifyStore = new Map<
+  string,
+  { codeHash: string; tokenHash: string; expiresAt: number }
+>();
+
+export async function sendVerificationEmail(user: UserDocument): Promise<void> {
+  const code = String(crypto.randomInt(100000, 999999));
+  const rawToken = crypto.randomBytes(24).toString('hex');
+  const record = {
+    codeHash: sha256(code),
+    tokenHash: sha256(rawToken),
+    expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+  };
+
+  const key = `cb:email_verify:${user.email.toLowerCase()}`;
+  try {
+    const redis = getRedisClient();
+    if (redis.status === 'ready') {
+      await redis.set(key, JSON.stringify(record), 'EX', 86400);
+    } else {
+      inMemoryEmailVerifyStore.set(key, record);
+    }
+  } catch {
+    inMemoryEmailVerifyStore.set(key, record);
+  }
+
+  const verifyUrl = `${env.FRONTEND_URL}/verify-email?email=${encodeURIComponent(user.email)}&token=${rawToken}`;
+  await sendMail({
+    to: user.email,
+    subject: 'Verify your CareBridge account',
+    text: `Welcome to CareBridge, ${user.fullName}!\n\nYour verification code is: ${code}\nOr verify using this link: ${verifyUrl}`,
+    html: `<div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+      <h2 style="color:#0E8492;margin-top:0;">Verify your CareBridge email</h2>
+      <p>Hi ${user.fullName},</p>
+      <p>Use the 6-digit verification code below to confirm your email address:</p>
+      <p style="font-size:28px;font-weight:700;letter-spacing:4px;color:#0F172A;background:#F8FAFC;padding:12px 16px;border-radius:8px;display:inline-block;">${code}</p>
+      <p>Or click the button below:</p>
+      <p><a href="${verifyUrl}" style="background:#0E8492;color:#FFFFFF;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">Verify Email</a></p>
+      <p style="color:#64748B;font-size:12px;">This code expires in 24 hours.</p>
+    </div>`,
+  });
+}
+
+export async function verifyUserEmail(
+  input: { email: string; code?: string; token?: string },
+  req: Request,
+): Promise<AuthUserDTO> {
+  const email = input.email.trim().toLowerCase();
+  const key = `cb:email_verify:${email}`;
+  let record: { codeHash: string; tokenHash: string; expiresAt: number } | null = null;
+
+  try {
+    const redis = getRedisClient();
+    if (redis.status === 'ready') {
+      const raw = await redis.get(key);
+      if (raw) {
+        record = JSON.parse(raw) as { codeHash: string; tokenHash: string; expiresAt: number };
+      }
+    }
+  } catch {
+    // fallback below
+  }
+
+  if (!record) {
+    record = inMemoryEmailVerifyStore.get(key) ?? null;
+  }
+
+  if (!record || record.expiresAt < Date.now()) {
+    throw unauthorizedError('AUTH_VERIFICATION_EXPIRED', 'Verification code or token is invalid or expired.');
+  }
+
+  const codeMatches = input.code ? sha256(input.code.trim()) === record.codeHash : false;
+  const tokenMatches = input.token ? sha256(input.token.trim()) === record.tokenHash : false;
+
+  if (!codeMatches && !tokenMatches) {
+    throw unauthorizedError('AUTH_VERIFICATION_INVALID', 'Invalid verification code or token.');
+  }
+
+  const user = await UserModel.findOne({ email });
+  if (!user) {
+    throw notFoundError('User account not found.');
+  }
+
+  user.emailVerified = true;
+  await user.save();
+
+  try {
+    const redis = getRedisClient();
+    if (redis.status === 'ready') {
+      await redis.del(key);
+    }
+  } catch {
+    // ignore
+  }
+  inMemoryEmailVerifyStore.delete(key);
+
+  await emitSecurityEvent({
+    userId: user._id,
+    email: user.email,
+    eventType: 'EMAIL_VERIFIED',
+    req,
+    success: true,
+    detail: 'User verified email address',
+  });
+
+  await recordAuditEvent({
+    actorId: user._id.toString(),
+    actorRole: user.role,
+    action: 'AUTH_EMAIL_VERIFIED',
+    resourceType: 'User',
+    resourceId: user._id.toString(),
+    correlationId: getCorrelationId(req),
+  });
+
+  return toAuthUserDTO(user);
+}
+
+export async function resendVerificationEmail(userId: string): Promise<{ sent: boolean }> {
+  const user = await UserModel.findById(userId);
+  if (!user) {
+    throw notFoundError('User account not found.');
+  }
+  if (user.emailVerified) {
+    return { sent: false };
+  }
+  await sendVerificationEmail(user);
+  return { sent: true };
+}
+
+const inMemoryPasswordResetStore = new Map<
+  string,
+  { codeHash: string; tokenHash: string; expiresAt: number }
+>();
+
+export async function requestPasswordReset(emailRaw: string, req: Request): Promise<{ ok: true; message: string }> {
+  const email = emailRaw.trim().toLowerCase();
+  const user = await UserModel.findOne({ email });
+
+  if (user && user.status !== 'DEACTIVATED') {
+    const code = String(crypto.randomInt(100000, 999999));
+    const rawToken = crypto.randomBytes(24).toString('hex');
+    const record = {
+      codeHash: sha256(code),
+      tokenHash: sha256(rawToken),
+      expiresAt: Date.now() + 15 * 60 * 1000,
+    };
+
+    const key = `cb:pwd_reset:${email}`;
+    try {
+      const redis = getRedisClient();
+      if (redis.status === 'ready') {
+        await redis.set(key, JSON.stringify(record), 'EX', 900);
+      } else {
+        inMemoryPasswordResetStore.set(key, record);
+      }
+    } catch {
+      inMemoryPasswordResetStore.set(key, record);
+    }
+
+    const resetUrl = `${env.FRONTEND_URL}/reset-password?email=${encodeURIComponent(user.email)}&token=${rawToken}`;
+    await sendMail({
+      to: user.email,
+      subject: 'Reset your CareBridge password',
+      text: `We received a request to reset your CareBridge password.\n\nReset code: ${code}\nOr reset using this link: ${resetUrl}\n\nThis code expires in 15 minutes.`,
+      html: `<div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="color:#1E3C66;margin-top:0;">Reset your CareBridge password</h2>
+        <p>Hi ${user.fullName},</p>
+        <p>Use the 6-digit reset code below to set a new password:</p>
+        <p style="font-size:28px;font-weight:700;letter-spacing:4px;color:#0F172A;background:#F8FAFC;padding:12px 16px;border-radius:8px;display:inline-block;">${code}</p>
+        <p>Or click the button below:</p>
+        <p><a href="${resetUrl}" style="background:#0E8492;color:#FFFFFF;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">Reset Password</a></p>
+        <p style="color:#64748B;font-size:12px;">This code expires in 15 minutes. If you didn't request this, you can safely ignore this email.</p>
+      </div>`,
+    });
+
+    await emitSecurityEvent({
+      userId: user._id,
+      email: user.email,
+      eventType: 'PASSWORD_RESET_REQUESTED',
+      req,
+      success: true,
+      detail: 'Password reset email dispatched',
+    });
+  }
+
+  return {
+    ok: true,
+    message: 'If an account exists for this email, a password reset code has been sent.',
+  };
+}
+
+export async function resetPassword(
+  input: { email: string; code?: string; token?: string; newPassword: string },
+  req: Request,
+): Promise<{ ok: true }> {
+  const email = input.email.trim().toLowerCase();
+  const key = `cb:pwd_reset:${email}`;
+  let record: { codeHash: string; tokenHash: string; expiresAt: number } | null = null;
+
+  try {
+    const redis = getRedisClient();
+    if (redis.status === 'ready') {
+      const raw = await redis.get(key);
+      if (raw) {
+        record = JSON.parse(raw) as { codeHash: string; tokenHash: string; expiresAt: number };
+      }
+    }
+  } catch {
+    // fallback below
+  }
+
+  if (!record) {
+    record = inMemoryPasswordResetStore.get(key) ?? null;
+  }
+
+  if (!record || record.expiresAt < Date.now()) {
+    throw unauthorizedError('AUTH_RESET_EXPIRED', 'Password reset code or token is invalid or expired.');
+  }
+
+  const codeMatches = input.code ? sha256(input.code.trim()) === record.codeHash : false;
+  const tokenMatches = input.token ? sha256(input.token.trim()) === record.tokenHash : false;
+
+  if (!codeMatches && !tokenMatches) {
+    throw unauthorizedError('AUTH_RESET_INVALID', 'Invalid password reset code or token.');
+  }
+
+  const user = await UserModel.findOne({ email });
+  if (!user) {
+    throw notFoundError('User account not found.');
+  }
+
+  user.passwordHash = await bcrypt.hash(input.newPassword, 12);
+  user.failedLoginAttempts = 0;
+  user.lockedUntil = null;
+  await user.save();
+
+  const now = new Date();
+  await Promise.all([
+    SessionModel.updateMany({ userId: user._id, revokedAt: null }, { $set: { revokedAt: now } }),
+    RefreshTokenModel.updateMany({ userId: user._id, revokedAt: null }, { $set: { revokedAt: now } }),
+  ]);
+
+  try {
+    const redis = getRedisClient();
+    if (redis.status === 'ready') {
+      await redis.del(key);
+    }
+  } catch {
+    // ignore
+  }
+  inMemoryPasswordResetStore.delete(key);
+
+  await emitSecurityEvent({
+    userId: user._id,
+    email: user.email,
+    eventType: 'PASSWORD_RESET_COMPLETED',
+    req,
+    success: true,
+    detail: 'Password reset completed and active sessions revoked',
+  });
+
+  await recordAuditEvent({
+    actorId: user._id.toString(),
+    actorRole: user.role,
+    action: 'AUTH_PASSWORD_RESET',
+    resourceType: 'User',
+    resourceId: user._id.toString(),
+    correlationId: getCorrelationId(req),
+  });
+
+  return { ok: true };
 }

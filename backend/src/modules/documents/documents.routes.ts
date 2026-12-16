@@ -90,11 +90,18 @@ async function resolveEntityId(userId: string, entityType: DocumentEntityType): 
   return userObjId;
 }
 
+const ALLOWED_DOCUMENT_CONTENT_TYPES = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+
 const presignUploadSchema = z.object({
   entityType: z.enum(['NURSE', 'AGENCY', 'PATIENT']),
   documentType: z.string().trim().min(2).max(100),
   fileName: z.string().trim().min(1).max(255),
-  contentType: z.string().trim().min(3).max(120),
+  contentType: z.enum(ALLOWED_DOCUMENT_CONTENT_TYPES),
   sizeBytes: z.number().int().positive().max(MAX_UPLOAD_SIZE_BYTES),
 });
 
@@ -103,7 +110,7 @@ const confirmUploadSchema = z.object({
   entityId: z.string().trim().optional(),
   documentType: z.string().trim().min(2).max(100),
   fileName: z.string().trim().min(1).max(255),
-  contentType: z.string().trim().min(3).max(120),
+  contentType: z.enum(ALLOWED_DOCUMENT_CONTENT_TYPES),
   sizeBytes: z.number().int().positive().max(MAX_UPLOAD_SIZE_BYTES),
   objectKey: z.string().trim().min(5).max(500),
 });
