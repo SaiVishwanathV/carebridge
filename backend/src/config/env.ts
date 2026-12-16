@@ -24,6 +24,23 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   RAZORPAY_KEY_ID: z.string().default('rzp_test_placeholder'),
   RAZORPAY_KEY_SECRET: z.string().default('rzp_test_secret_placeholder'),
+}).superRefine((val, ctx) => {
+  if (val.NODE_ENV === 'production') {
+    if (val.JWT_ACCESS_SECRET.startsWith('dev_') || val.JWT_ACCESS_SECRET.length < 32) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_ACCESS_SECRET'],
+        message: 'Production JWT_ACCESS_SECRET must be a strong non-default secret (>= 32 chars).',
+      });
+    }
+    if (val.JWT_REFRESH_SECRET.startsWith('dev_') || val.JWT_REFRESH_SECRET.length < 32) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_REFRESH_SECRET'],
+        message: 'Production JWT_REFRESH_SECRET must be a strong non-default secret (>= 32 chars).',
+      });
+    }
+  }
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

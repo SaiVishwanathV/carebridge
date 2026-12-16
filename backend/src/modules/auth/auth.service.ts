@@ -366,9 +366,27 @@ export async function loginUser(
     throw forbiddenError('AUTH_ACCOUNT_DEACTIVATED', 'Your account has been deactivated.');
   }
 
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    await emitSecurityEvent({
+      userId: user._id,
+      email: user.email,
+      eventType: 'LOGIN_BLOCKED_LOCKED',
+      req,
+      success: false,
+      detail: 'Login attempt during temporary brute-force lockout',
+    });
+    throw forbiddenError(
+      'AUTH_ACCOUNT_LOCKED',
+      'Too many failed login attempts. Please try again in 15 minutes.'
+    );
+  }
+
   const passwordValid = await bcrypt.compare(input.password, user.passwordHash);
   if (!passwordValid) {
     user.failedLoginAttempts += 1;
+    if (user.failedLoginAttempts >= 5) {
+      user.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+    }
     await user.save();
 
     await emitSecurityEvent({
