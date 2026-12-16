@@ -2,6 +2,7 @@ import {
   CreateBucketCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  PutBucketCorsCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -19,6 +20,38 @@ export const s3Client = new S3Client({
   },
 });
 
+const presignClient = new S3Client({
+  region: env.RUSTFS_REGION,
+  endpoint: env.RUSTFS_PUBLIC_ENDPOINT || env.RUSTFS_ENDPOINT,
+  forcePathStyle: true,
+  credentials: {
+    accessKeyId: env.RUSTFS_ACCESS_KEY,
+    secretAccessKey: env.RUSTFS_SECRET_KEY,
+  },
+});
+
+/** Lets the browser upload directly to the bucket from the frontend's origin. */
+async function allowBrowserUploads(): Promise<void> {
+  try {
+    await s3Client.send(
+      new PutBucketCorsCommand({
+        Bucket: env.RUSTFS_BUCKET,
+        CORSConfiguration: {
+          CORSRules: [
+            {
+              AllowedOrigins: [env.FRONTEND_URL],
+              AllowedMethods: ['GET', 'PUT'],
+              AllowedHeaders: ['*'],
+            },
+          ],
+        },
+      }),
+    );
+  } catch (err) {
+    logger.warn({ err }, 'Could not set CORS rules on the RustFS bucket');
+  }
+}
+
 export async function ensureBucketExists(): Promise<void> {
   try {
     await s3Client.send(new HeadBucketCommand({ Bucket: env.RUSTFS_BUCKET }));
@@ -30,6 +63,7 @@ export async function ensureBucketExists(): Promise<void> {
       logger.warn({ err }, 'Could not ensure RustFS bucket exists yet');
     }
   }
+  await allowBrowserUploads();
 }
 
 export async function isRustFSHealthy(): Promise<boolean> {
@@ -47,7 +81,7 @@ export async function createPresignedUploadUrl(key: string, contentType: string,
     Key: key,
     ContentType: contentType,
   });
-  return getSignedUrl(s3Client, command, { expiresIn });
+  return getSignedUrl(presignClient, command, { expiresIn });
 }
 
 export async function createPresignedDownloadUrl(key: string, expiresIn = 300): Promise<string> {
@@ -55,5 +89,5 @@ export async function createPresignedDownloadUrl(key: string, expiresIn = 300): 
     Bucket: env.RUSTFS_BUCKET,
     Key: key,
   });
-  return getSignedUrl(s3Client, command, { expiresIn });
+  return getSignedUrl(presignClient, command, { expiresIn });
 }

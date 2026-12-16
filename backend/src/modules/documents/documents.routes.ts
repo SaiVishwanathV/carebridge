@@ -178,6 +178,21 @@ documentsRouter.post(
       verificationStatus: 'PENDING_REVIEW',
     });
 
+    // Uploading a credential puts the uploader's own profile into the admin review queue.
+    const awaitingSubmission = { verificationStatus: { $in: ['NOT_SUBMITTED', 'REJECTED'] } };
+    const submit = { $set: { verificationStatus: 'PENDING_REVIEW' } };
+    if (created.entityType === 'NURSE') {
+      await NurseProfileModel.updateOne({ userId: created.ownerUserId, ...awaitingSubmission }, submit);
+    } else if (created.entityType === 'AGENCY') {
+      await AgencyModel.updateOne(
+        {
+          $or: [{ ownerUserId: created.ownerUserId }, { staffUserIds: created.ownerUserId }],
+          verificationStatus: awaitingSubmission.verificationStatus,
+        },
+        submit,
+      );
+    }
+
     await recordAuditEvent({
       actorId: req.auth!.userId,
       actorRole: req.auth!.role,

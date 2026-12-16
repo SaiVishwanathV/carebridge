@@ -47,6 +47,8 @@ services:
       start_period: 10s
     networks:
       - data-net
+      # also on edge-net: data-net is internal, and browsers upload to port 9000 directly
+      - edge-net
 
   backend:
     build:
@@ -67,6 +69,7 @@ services:
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/carebridge}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       RUSTFS_ENDPOINT: ${RUSTFS_ENDPOINT:-http://rustfs:9000}
+      RUSTFS_PUBLIC_ENDPOINT: ${RUSTFS_PUBLIC_ENDPOINT:-http://localhost:9000}
       RUSTFS_REGION: ${RUSTFS_REGION:-us-east-1}
       RUSTFS_BUCKET: ${RUSTFS_BUCKET:-carebridge-private}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-carebridge_rustfs_key}

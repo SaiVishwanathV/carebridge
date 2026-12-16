@@ -112,6 +112,7 @@ const providersQuerySchema = z.object({
   specialty: z.string().trim().optional(),
   providerType: z.enum(['INDEPENDENT_NURSE', 'AGENCY']).optional(),
   q: z.string().trim().optional(),
+  serviceCategoryId: z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid serviceCategoryId').optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(12),
 });
@@ -122,11 +123,11 @@ marketplaceRouter.get(
   '/providers',
   validateQuery(providersQuerySchema),
   asyncHandler(async (req, res) => {
-    const { city, specialty, providerType, q, page, limit } = req.query as unknown as z.infer<
+    const { city, specialty, providerType, q, serviceCategoryId, page, limit } = req.query as unknown as z.infer<
       typeof providersQuerySchema
     >;
 
-    const isDefaultQuery = !city && !specialty && !providerType && !q;
+    const isDefaultQuery = !city && !specialty && !providerType && !q && !serviceCategoryId;
     const cacheKey = `cb:marketplace:providers:default:p${page}:l${limit}`;
 
     if (isDefaultQuery) {
@@ -149,6 +150,10 @@ marketplaceRouter.get(
     }
     if (specialty) {
       baseFilter.specialties = { $regex: escapeRegex(specialty), $options: 'i' };
+    }
+
+    if (serviceCategoryId) {
+      baseFilter.enabledServiceIds = new Types.ObjectId(serviceCategoryId);
     }
 
     const summaries: MarketplaceProviderSummary[] = [];

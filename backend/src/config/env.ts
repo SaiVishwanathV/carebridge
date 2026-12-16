@@ -10,6 +10,8 @@ const envSchema = z.object({
   MONGODB_URI: z.string().default('mongodb://localhost:27017/carebridge'),
   REDIS_URL: z.string().default('redis://localhost:6379'),
   RUSTFS_ENDPOINT: z.string().default('http://localhost:9000'),
+  // Address the browser uses for presigned URLs, when it differs from the server's (Docker).
+  RUSTFS_PUBLIC_ENDPOINT: z.string().optional(),
   RUSTFS_REGION: z.string().default('us-east-1'),
   RUSTFS_BUCKET: z.string().default('carebridge-private'),
   RUSTFS_ACCESS_KEY: z.string().default('carebridge_rustfs_key'),

@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import type { PaginationMeta } from '@carebridge/shared-types';
 import { isMongoHealthy } from '../../config/database';
-import { isRedisHealthy } from '../../config/redis';
+import { invalidateMarketplaceCache, isRedisHealthy } from '../../config/redis';
 import { isRustFSHealthy } from '../../config/storage';
 import {
   conflictError,
@@ -386,6 +386,7 @@ adminRouter.post(
       nurse.verificationRemarks = body.remarks;
     }
     await nurse.save();
+    await invalidateMarketplaceCache();
 
     await DocumentObjectModel.updateMany(
       { entityType: 'NURSE', entityId: nurse._id },
@@ -474,6 +475,7 @@ adminRouter.post(
       agency.verificationRemarks = body.remarks;
     }
     await agency.save();
+    await invalidateMarketplaceCache();
 
     await DocumentObjectModel.updateMany(
       { entityType: 'AGENCY', entityId: agency._id },

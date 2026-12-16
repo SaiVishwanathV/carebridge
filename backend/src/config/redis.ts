@@ -34,6 +34,17 @@ export async function isRedisHealthy(): Promise<boolean> {
   }
 }
 
+/** Drops cached marketplace listings so profile and verification changes show at once. */
+export async function invalidateMarketplaceCache(): Promise<void> {
+  try {
+    const client = getRedisClient();
+    const keys = await client.keys('cb:marketplace:providers:*');
+    if (keys.length) await client.del(...keys);
+  } catch (err) {
+    logger.warn({ err }, 'Failed to invalidate marketplace cache');
+  }
+}
+
 export async function disconnectRedis(): Promise<void> {
   if (redisClient) {
     await redisClient.quit();

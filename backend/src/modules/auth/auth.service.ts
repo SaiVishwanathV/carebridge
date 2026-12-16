@@ -25,6 +25,7 @@ import {
   type UserDocument,
 } from '../../models';
 import { recordAuditEvent } from '../audit/audit.service';
+import { assertLoginAllowed, clearLoginFailures, recordLoginFailure } from './loginThrottle';
 
 export const REFRESH_COOKIE_NAME = 'cb_refresh_token';
 export const OAUTH_PROVIDERS = ['google', 'apple', 'oidc'] as const;
@@ -327,11 +328,15 @@ export async function loginUser(
 ): Promise<AuthTokenResponse> {
   const normalizedIdentifier = input.identifier.trim().toLowerCase();
 
+  const throttleIp = req.ip ?? 'unknown';
+  await assertLoginAllowed(throttleIp, normalizedIdentifier);
+
   const user = await UserModel.findOne({
     $or: [{ email: normalizedIdentifier }, { username: normalizedIdentifier }],
   });
 
   if (!user) {
+    await recordLoginFailure(throttleIp, normalizedIdentifier);
     await emitSecurityEvent({
       email: normalizedIdentifier,
       eventType: 'LOGIN_FAILURE',
@@ -368,6 +373,7 @@ export async function loginUser(
 
   const passwordValid = await bcrypt.compare(input.password, user.passwordHash);
   if (!passwordValid) {
+    await recordLoginFailure(throttleIp, normalizedIdentifier);
     user.failedLoginAttempts += 1;
     await user.save();
 
@@ -381,6 +387,8 @@ export async function loginUser(
     });
     throw unauthorizedError('AUTH_INVALID_CREDENTIALS', 'Invalid email/username or password.');
   }
+
+  await clearLoginFailures(throttleIp, normalizedIdentifier);
 
   if (user.failedLoginAttempts > 0 || user.lockedUntil) {
     user.failedLoginAttempts = 0;

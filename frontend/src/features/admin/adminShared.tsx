@@ -188,6 +188,9 @@ function normalizeStatus(raw: unknown): DependencyStatus {
 }
 
 function parseSingleDependency(name: string, raw: unknown): DependencyHealth {
+  if (typeof raw === 'boolean') {
+    return { name, status: raw ? 'UP' : 'DOWN' };
+  }
   if (typeof raw === 'string') {
     return { name, status: normalizeStatus(raw) };
   }
@@ -285,6 +288,60 @@ export function normalizeDashboardKPIs(raw: unknown): AdminDashboardKPIs {
     activeBookings: num(source.activeBookings ?? source.openBookings),
     auditEventsToday: num(source.auditEventsToday ?? source.auditEventsCount),
     securityAlerts: num(source.securityAlerts ?? source.activeSecurityAlerts),
+  };
+}
+
+type Raw = Record<string, unknown>;
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+const rec = (v: unknown): Raw => (isRecord(v) ? v : {});
+
+export function toNurseVerificationItem(raw: Raw): NurseVerificationItem {
+  const user = rec(raw.userId);
+  return {
+    id: String(raw._id),
+    nurseName: str(user.fullName) ?? 'Unnamed nurse',
+    email: str(user.email),
+    licenseNumberMasked: str(raw.registrationNumber),
+    registrationCouncil: str(raw.councilName),
+    city: str(raw.city),
+    state: str(raw.state),
+    specialties: Array.isArray(raw.specialties) ? (raw.specialties as string[]) : [],
+    submittedAt: str(raw.updatedAt) ?? '',
+    status: raw.verificationStatus as VerificationStatus,
+  };
+}
+
+export function toAgencyVerificationItem(raw: Raw): AgencyVerificationItem {
+  const owner = rec(raw.ownerUserId);
+  return {
+    id: String(raw._id),
+    agencyName: str(raw.name) ?? 'Unnamed agency',
+    ownerName: str(owner.fullName),
+    email: str(owner.email),
+    registrationNumberMasked: str(raw.registrationNumber),
+    city: str(raw.city),
+    state: str(raw.state),
+    submittedAt: str(raw.updatedAt) ?? '',
+    status: raw.verificationStatus as VerificationStatus,
+  };
+}
+
+export function toSecurityEventItem(raw: Raw): SecurityEventItem {
+  const eventType = str(raw.eventType) ?? 'UNKNOWN';
+  const severity: SecuritySeverity = eventType.includes('REUSE')
+    ? 'CRITICAL'
+    : eventType.includes('BLOCKED')
+      ? 'HIGH'
+      : raw.success === false
+        ? 'MEDIUM'
+        : 'LOW';
+  return {
+    id: String(raw._id),
+    timestamp: str(raw.createdAt) ?? '',
+    severity,
+    eventType,
+    description: [str(raw.detail), str(raw.email)].filter(Boolean).join(' · '),
+    actorId: str(raw.userId),
   };
 }
 

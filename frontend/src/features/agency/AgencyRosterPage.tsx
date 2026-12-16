@@ -70,6 +70,7 @@ interface RosterNurseDTO {
   yearsExperience?: number;
   city?: string;
   verificationStatus?: VerificationStatus;
+  temporaryPassword?: string;
 }
 
 function unwrapList<T>(payload: T[] | PaginatedResponse<T> | { data?: T[] } | null | undefined): T[] {
@@ -150,7 +151,7 @@ export function AgencyRosterPage() {
 
     try {
       const res = await apiClient.patch<AgencyProfileDTO>('/agencies/me', {
-        agencyName: agencyName.trim(),
+        name: agencyName.trim(),
         registrationNumber: agencyRegNumber.trim(),
         city: agencyCity.trim(),
         state: agencyState.trim() || undefined,
@@ -192,7 +193,12 @@ export function AgencyRosterPage() {
       });
 
       setRoster((prev) => [res.data, ...prev]);
-      setOnboardSuccess(`${res.data.fullName || nurseName.trim()} added to your agency roster.`);
+      const added = `${res.data.fullName || nurseName.trim()} added to your agency roster.`;
+      setOnboardSuccess(
+        res.data.temporaryPassword
+          ? `${added} Temporary password (shown only once, share it securely): ${res.data.temporaryPassword}`
+          : added
+      );
       setNurseName('');
       setNurseEmail('');
       setNursePhone('');

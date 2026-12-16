@@ -57,7 +57,7 @@ interface NurseProfileSummary {
   id: string;
   fullName?: string;
   verificationStatus: VerificationStatus;
-  rejectionReason?: string | null;
+  verificationRemarks?: string | null;
   registrationNumber?: string;
   councilName?: string;
   city?: string;
@@ -312,6 +312,7 @@ export function NurseDashboardPage() {
       const presignRes = await apiClient.post<PresignUploadResponse>(
         '/documents/presign-upload',
         {
+          entityType: 'NURSE',
           documentType: docType,
           fileName: selectedFile.name,
           contentType,
@@ -322,28 +323,21 @@ export function NurseDashboardPage() {
       const signedUrl = presignRes.data.uploadUrl ?? presignRes.data.url;
       const objectKey = presignRes.data.objectKey ?? presignRes.data.key;
 
-      let usedFallback = false;
-      if (signedUrl) {
-        try {
-          const putResponse = await fetch(signedUrl, {
-            method: 'PUT',
-            headers: {
-              'Content-Type': contentType,
-              ...(presignRes.data.headers ?? {}),
-            },
-            body: selectedFile,
-          });
-          if (!putResponse.ok) {
-            usedFallback = true;
-          }
-        } catch {
-          // Graceful fallback when RustFS signed URL is unreachable or blocked by local CORS
-          usedFallback = true;
-        }
+      if (!signedUrl) throw new Error('The server did not return an upload address.');
+      const putResponse = await fetch(signedUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': contentType,
+          ...(presignRes.data.headers ?? {}),
+        },
+        body: selectedFile,
+      });
+      if (!putResponse.ok) {
+        throw new Error(`File upload to storage failed (${putResponse.status}). Please try again.`);
       }
 
       const confirmRes = await apiClient.post<CredentialDocument>('/documents', {
-        documentId: presignRes.data.documentId,
+        entityType: 'NURSE',
         documentType: docType,
         fileName: selectedFile.name,
         contentType,
@@ -354,11 +348,10 @@ export function NurseDashboardPage() {
       setDocuments((prev) => [confirmRes.data, ...prev]);
       setSelectedFile(null);
       setFileInputKey((prev) => prev + 1);
-      setUploadSuccess(
-        usedFallback
-          ? 'Document metadata registered in your vault (storage upload fallback applied).'
-          : 'Document uploaded and encrypted in your private Credentials Vault.'
-      );
+      setUploadSuccess('Document uploaded to your private Credentials Vault.');
+      // The first upload moves the profile into the review queue.
+      const refreshed = await apiClient.get<NurseProfileSummary>('/nurses/me');
+      setProfile(refreshed.data);
     } catch (err) {
       setUploadError(parseProblemDetails(err));
     } finally {
@@ -390,7 +383,7 @@ export function NurseDashboardPage() {
             {profile && (
               <VerificationBanner
                 status={profile.verificationStatus}
-                rejectionReason={profile.rejectionReason}
+                rejectionReason={profile.verificationRemarks}
               />
             )}
 

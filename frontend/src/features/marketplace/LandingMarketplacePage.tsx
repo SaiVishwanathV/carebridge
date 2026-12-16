@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Building2,
@@ -42,6 +42,7 @@ function getProfileRoute(provider: MarketplaceProviderSummary): string {
 
 export function LandingMarketplacePage() {
   const navigate = useNavigate();
+  const agenciesOnly = useLocation().pathname === '/agencies';
 
   const [cityInput, setCityInput] = useState('');
   const [specialtyInput, setSpecialtyInput] = useState('');
@@ -60,12 +61,13 @@ export function LandingMarketplacePage() {
   });
 
   const providersQuery = useQuery({
-    queryKey: ['marketplace-providers', appliedCity, appliedSpecialty, selectedCategoryId],
+    queryKey: ['marketplace-providers', appliedCity, appliedSpecialty, selectedCategoryId, agenciesOnly],
     queryFn: async () => {
       const params: Record<string, string> = {};
       if (appliedCity.trim()) params.city = appliedCity.trim();
       if (appliedSpecialty.trim()) params.specialty = appliedSpecialty.trim();
       if (selectedCategoryId) params.serviceCategoryId = selectedCategoryId;
+      if (agenciesOnly) params.providerType = 'AGENCY';
 
       const res = await apiClient.get<
         MarketplaceProviderSummary[] | PaginatedResponse<MarketplaceProviderSummary>

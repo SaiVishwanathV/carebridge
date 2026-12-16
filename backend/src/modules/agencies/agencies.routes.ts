@@ -13,6 +13,7 @@ import {
 } from '../../models';
 import { requireAuth } from '../../common/middleware/auth';
 import { requireRole } from '../../common/middleware/rbac';
+import { invalidateMarketplaceCache } from '../../config/redis';
 import { validateBody } from '../../common/middleware/validate';
 import { conflictError, forbiddenError, notFoundError, validationError } from '../../common/errors';
 import { recordAuditEvent } from '../audit/audit.service';
@@ -51,6 +52,7 @@ const updateAgencySchema = z.object({
   contactEmail: z.string().trim().email().toLowerCase().optional(),
   specialties: z.array(z.string().trim().min(1)).optional(),
   startingRateInr: z.number().min(0).optional(),
+  description: z.string().trim().max(2000).optional(),
 });
 
 const onboardRosterNurseSchema = z.object({
@@ -105,6 +107,7 @@ agenciesRouter.get(
         contactPhone: populated.contactPhone,
         contactEmail: populated.contactEmail,
         specialties: populated.specialties,
+        description: populated.description,
         enabledServices: populated.enabledServiceIds,
         startingRateInr: populated.startingRateInr,
         ratingAverage: populated.ratingAverage,
@@ -143,7 +146,19 @@ agenciesRouter.patch(
     if (body.specialties !== undefined) agency.specialties = body.specialties;
     if (body.startingRateInr !== undefined) agency.startingRateInr = body.startingRateInr;
 
+    if (body.description !== undefined) agency.description = body.description;
+
+    // Completing the profile (first time, or after a rejection) submits it for admin review.
+    if (
+      ['NOT_SUBMITTED', 'REJECTED'].includes(agency.verificationStatus) &&
+      !agency.registrationNumber.startsWith('PENDING-') &&
+      agency.city !== 'Not specified'
+    ) {
+      agency.verificationStatus = 'PENDING_REVIEW';
+    }
+
     await agency.save();
+    await invalidateMarketplaceCache();
 
     res.json({
       data: {
@@ -159,6 +174,7 @@ agenciesRouter.patch(
         contactEmail: agency.contactEmail,
         specialties: agency.specialties,
         startingRateInr: agency.startingRateInr,
+        description: agency.description,
       },
     });
   }),
@@ -214,6 +230,7 @@ agenciesRouter.post(
     const agency = await findAgencyForUser(req.auth!.userId);
     const body = req.body as z.infer<typeof onboardRosterNurseSchema>;
 
+    let temporaryPassword: string | undefined;
     let nurseUser = await UserModel.findOne({ email: body.email });
     if (nurseUser) {
       const existingProfile = await NurseProfileModel.findOne({ userId: nurseUser._id }).lean();
@@ -221,8 +238,8 @@ agenciesRouter.post(
         throw conflictError('RESOURCE_CONFLICT', 'A nurse profile already exists for this email address.');
       }
     } else {
-      const randomSecret = crypto.randomBytes(24).toString('hex');
-      const passwordHash = await bcrypt.hash(randomSecret, 10);
+      temporaryPassword = crypto.randomBytes(9).toString('base64url');
+      const passwordHash = await bcrypt.hash(temporaryPassword, 12);
       const emailPrefix = body.email.split('@')[0].replace(/[^a-z0-9]/gi, '').slice(0, 16) || 'nurse';
       const username = `${emailPrefix}_${crypto.randomBytes(3).toString('hex')}`.toLowerCase();
 
@@ -289,6 +306,7 @@ agenciesRouter.post(
         hourlyRateInr: nurseProfile.hourlyRateInr,
         visitRateInr: nurseProfile.visitRateInr,
         isAvailable: nurseProfile.isAvailable,
+        ...(temporaryPassword ? { temporaryPassword } : {}),
       },
     });
   }),

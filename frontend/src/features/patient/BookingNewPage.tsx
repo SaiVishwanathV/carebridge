@@ -130,11 +130,12 @@ export function BookingNewPage() {
     [categories, selectedCategoryId]
   );
 
+  // Same rule as the server: the provider's rate, or the category base price if none is set.
   const hourlyRate =
-    providerQuery.data?.hourlyRateInr ??
-    providerQuery.data?.startingRateInr ??
-    selectedCategory?.basePriceInr ??
-    900;
+    providerQuery.data?.hourlyRateInr ||
+    providerQuery.data?.startingRateInr ||
+    selectedCategory?.basePriceInr ||
+    0;
 
   const serviceRateInr = Math.max(0, Math.round(hourlyRate * Math.max(1, durationHours)));
   const platformFeeInr = Math.round(serviceRateInr * 0.1);

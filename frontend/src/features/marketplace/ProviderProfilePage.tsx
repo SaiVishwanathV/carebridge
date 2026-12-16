@@ -41,7 +41,7 @@ interface ProviderDetailResponse {
   bio?: string;
   description?: string;
   availabilityLabel?: string;
-  rosterCount?: number;
+  verifiedRosterCount?: number;
 }
 
 export function ProviderProfilePage() {
@@ -154,8 +154,8 @@ export function ProviderProfilePage() {
                         {provider.yearsExperience !== undefined && (
                           <span>{provider.yearsExperience}+ years experience</span>
                         )}
-                        {isAgency && provider.rosterCount !== undefined && (
-                          <span>{provider.rosterCount} verified nurses on roster</span>
+                        {isAgency && provider.verifiedRosterCount !== undefined && (
+                          <span>{provider.verifiedRosterCount} verified nurses on roster</span>
                         )}
                       </div>
                     </div>

@@ -165,6 +165,89 @@ export function App() {
               </ProtectedRoute>
             }
           />
+          {/* Addresses used by the navigation menus and post-login redirect */}
+          <Route path="/agencies" element={<LandingMarketplacePage />} />
+          <Route
+            path="/bookings"
+            element={
+              <ProtectedRoute allowedRoles={['PATIENT']}>
+                <PatientDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/nurse"
+            element={
+              <ProtectedRoute allowedRoles={['INDEPENDENT_NURSE']}>
+                <NurseDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/nurse/bookings"
+            element={
+              <ProtectedRoute allowedRoles={['INDEPENDENT_NURSE']}>
+                <NurseDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/nurse/credentials"
+            element={
+              <ProtectedRoute allowedRoles={['INDEPENDENT_NURSE']}>
+                <NurseDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/agency"
+            element={
+              <ProtectedRoute allowedRoles={['AGENCY_OWNER', 'AGENCY_STAFF']}>
+                <AgencyDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/agency/bookings"
+            element={
+              <ProtectedRoute allowedRoles={['AGENCY_OWNER', 'AGENCY_STAFF']}>
+                <AgencyDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/agency/nurses"
+            element={
+              <ProtectedRoute allowedRoles={['AGENCY_OWNER', 'AGENCY_STAFF']}>
+                <AgencyRosterPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/agency/profile"
+            element={
+              <ProtectedRoute allowedRoles={['AGENCY_OWNER', 'AGENCY_STAFF']}>
+                <AgencyRosterPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute allowedRoles={['PLATFORM_ADMIN', 'FINANCE_ADMIN', 'AUDIT_ADMIN', 'SECURITY_ADMIN']}>
+                <AdminDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/security"
+            element={
+              <ProtectedRoute allowedRoles={['PLATFORM_ADMIN', 'FINANCE_ADMIN', 'AUDIT_ADMIN', 'SECURITY_ADMIN']}>
+                <AdminHealthSecurityPage />
+              </ProtectedRoute>
+            }
+          />
+
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

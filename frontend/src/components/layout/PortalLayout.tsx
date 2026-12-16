@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { UserRole } from '@carebridge/shared-types';
 import { useAuthStore } from '../../stores/authStore';
+import { signOut } from '../../api/client';
 
 export type PortalType = 'nurse' | 'agency' | 'admin';
 
@@ -140,7 +141,7 @@ export function PortalLayout({
   children,
 }: PortalLayoutProps) {
   const navigate = useNavigate();
-  const { user, clearAuth } = useAuthStore();
+  const { user } = useAuthStore();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const resolvedPortal = portalType ?? inferPortalType(user?.role);
@@ -156,8 +157,8 @@ export function PortalLayout({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleSignOut = () => {
-    clearAuth();
+  const handleSignOut = async () => {
+    await signOut();
     navigate('/login');
   };
 
@@ -235,7 +236,7 @@ export function PortalLayout({
           </Link>
           <button
             type="button"
-            onClick={handleSignOut}
+            onClick={() => void handleSignOut()}
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-red-700 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />

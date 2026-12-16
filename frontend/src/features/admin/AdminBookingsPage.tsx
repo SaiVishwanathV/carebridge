@@ -51,7 +51,12 @@ export function AdminBookingsPage() {
       try {
         const params = status === 'ALL' ? undefined : { status };
         const res = await apiClient.get<unknown>('/admin/bookings', { params });
-        setBookings(extractArray<BookingDTO>(res.data, ['data', 'bookings', 'items']));
+        setBookings(
+          extractArray<BookingDTO & { _id?: string }>(res.data).map((b) => ({
+            ...b,
+            id: b.id ?? b._id ?? b.bookingCode,
+          }))
+        );
       } catch (err) {
         setError(parseProblemDetails(err));
       } finally {

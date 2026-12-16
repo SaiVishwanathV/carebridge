@@ -17,6 +17,7 @@ import {
   BOOKING_STATUSES,
   BookingModel,
   NurseProfileModel,
+  PaymentTransactionModel,
   ServiceCategoryModel,
   type BookingDocument,
 } from '../../models';
@@ -159,6 +160,42 @@ async function findBookingOrThrow(rawBookingId: string | string[] | undefined): 
   return booking;
 }
 
+const OCCUPYING_STATUSES: BookingStatus[] = ['REQUESTED', 'ACCEPTED', 'ASSIGNED', 'IN_PROGRESS'];
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+async function assertNurseIsFree(
+  nurseId: mongoose.Types.ObjectId,
+  start: Date,
+  durationHours: number,
+  excludeBookingId?: unknown,
+): Promise<void> {
+  const end = start.getTime() + durationHours * 3600_000;
+  const candidates = await BookingModel.find({
+    $or: [{ nurseId }, { assignedNurseId: nurseId }],
+    status: { $in: OCCUPYING_STATUSES },
+    scheduledStart: { $lt: new Date(end) },
+    ...(excludeBookingId ? { _id: { $ne: excludeBookingId } } : {}),
+  })
+    .select('scheduledStart durationHours')
+    .lean();
+  const clash = candidates.some(
+    (b) => b.scheduledStart.getTime() + b.durationHours * 3600_000 > start.getTime(),
+  );
+  if (clash) {
+    throw conflictError('RESOURCE_CONFLICT', 'This nurse already has a booking during that time.');
+  }
+}
+
+async function refundIfPaid(booking: BookingDocument): Promise<void> {
+  if (booking.paymentStatus !== 'CAPTURED') return;
+  // Test mode: the refund is recorded only; no payment gateway is called.
+  booking.paymentStatus = 'REFUNDED';
+  await PaymentTransactionModel.updateMany(
+    { bookingId: booking._id, status: 'CAPTURED' },
+    { $set: { status: 'REFUNDED' } },
+  );
+}
+
 bookingsRouter.post(
   '/',
   requireRole('PATIENT'),
@@ -192,6 +229,17 @@ bookingsRouter.post(
             location: 'body',
             code: 'VALIDATION_ERROR',
             message: 'Invalid serviceCategoryId format.',
+          },
+        ]);
+      }
+
+      if (body.scheduledStart.getTime() < Date.now() - CLOCK_SKEW_MS) {
+        throw validationError([
+          {
+            field: 'scheduledStart',
+            location: 'body',
+            code: 'VALIDATION_ERROR',
+            message: 'scheduledStart cannot be in the past.',
           },
         ]);
       }
@@ -257,6 +305,10 @@ bookingsRouter.post(
       const serviceRateInr = Math.round(unitRate * body.durationHours);
       const platformFeeInr = Math.round(serviceRateInr * 0.1);
       const totalAmountInr = serviceRateInr + platformFeeInr;
+
+      if (nurseObjectId) {
+        await assertNurseIsFree(nurseObjectId, body.scheduledStart, body.durationHours);
+      }
 
       const booking = await BookingModel.create({
         bookingCode: generateBookingCode(),
@@ -446,6 +498,7 @@ bookingsRouter.post(
       const reason = body?.reason ?? body?.note ?? 'Booking rejected by provider.';
 
       booking.status = 'REJECTED';
+      await refundIfPaid(booking);
       booking.timeline.push({
         status: 'REJECTED',
         timestamp: new Date(),
@@ -519,6 +572,13 @@ bookingsRouter.post(
         );
       }
 
+      await assertNurseIsFree(
+        nurse._id as mongoose.Types.ObjectId,
+        booking.scheduledStart,
+        booking.durationHours,
+        booking._id,
+      );
+
       booking.assignedNurseId = nurse._id as mongoose.Types.ObjectId;
       booking.status = 'ASSIGNED';
       booking.timeline.push({
@@ -560,6 +620,13 @@ bookingsRouter.post(
         throw conflictError(
           'INVALID_STATE_TRANSITION',
           `Cannot start booking in status ${booking.status}. Expected ACCEPTED or ASSIGNED.`
+        );
+      }
+
+      if (booking.paymentStatus !== 'CAPTURED') {
+        throw conflictError(
+          'INVALID_STATE_TRANSITION',
+          'Cannot start the visit until the patient has paid for this booking.'
         );
       }
 
@@ -659,6 +726,7 @@ bookingsRouter.post(
       const reason = body?.reason ?? body?.note ?? `Booking cancelled by ${auth.role}.`;
 
       booking.status = 'CANCELLED';
+      await refundIfPaid(booking);
       booking.timeline.push({
         status: 'CANCELLED',
         timestamp: new Date(),

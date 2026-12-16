@@ -31,6 +31,8 @@ import {
   getHealthPillClasses,
   normalizeDashboardKPIs,
   normalizeHealthResponse,
+  toAgencyVerificationItem,
+  toNurseVerificationItem,
   truncateHash,
   type AdminDashboardKPIs,
   type AgencyVerificationItem,
@@ -106,9 +108,9 @@ export function AdminDashboardPage() {
 
       setHealth(normalizeHealthResponse(healthRes.data));
       setKpis(normalizeDashboardKPIs(dashboardRes.data));
-      setNurseQueue(extractArray<NurseVerificationItem>(nursesRes.data, ['data', 'nurses', 'items']));
+      setNurseQueue(extractArray<Record<string, unknown>>(nursesRes.data).map(toNurseVerificationItem));
       setAgencyQueue(
-        extractArray<AgencyVerificationItem>(agenciesRes.data, ['data', 'agencies', 'items'])
+        extractArray<Record<string, unknown>>(agenciesRes.data).map(toAgencyVerificationItem)
       );
       setRecentAudit(extractArray<AuditEventDTO>(auditRes.data, ['data', 'events', 'items']));
     } catch (err) {
@@ -152,7 +154,7 @@ export function AdminDashboardPage() {
 
       await apiClient.post(endpoint, {
         decision,
-        ...(reason && reason.trim().length > 0 ? { reason: reason.trim() } : {}),
+        ...(reason && reason.trim().length > 0 ? { remarks: reason.trim() } : {}),
       });
 
       if (type === 'nurses') {

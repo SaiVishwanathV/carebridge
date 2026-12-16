@@ -54,7 +54,7 @@ interface AgencyProfileSummary {
   agencyName?: string;
   name?: string;
   verificationStatus: VerificationStatus;
-  rejectionReason?: string | null;
+  verificationRemarks?: string | null;
   city?: string;
 }
 
@@ -324,7 +324,7 @@ export function AgencyDashboardPage() {
             <AgencyVerificationBanner
               agencyName={agencyDisplayName}
               status={kpis.verificationStatus}
-              rejectionReason={agency?.rejectionReason}
+              rejectionReason={agency?.verificationRemarks}
             />
 
             {/* 4 KPI Cards */}

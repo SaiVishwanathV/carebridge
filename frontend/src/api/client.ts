@@ -67,8 +67,18 @@ function shouldSkipRefresh(config?: RetryableRequestConfig): boolean {
   );
 }
 
+/** Single resources arrive as `{ data: ... }`; lists with paging info keep their `meta`. */
+function unwrapEnvelope(body: unknown): unknown {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
+  const keys = Object.keys(body);
+  return keys.length === 1 && keys[0] === 'data' ? (body as { data: unknown }).data : body;
+}
+
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    response.data = unwrapEnvelope(response.data);
+    return response;
+  },
   async (error: AxiosError) => {
     const originalRequest = error.config as RetryableRequestConfig | undefined;
 
@@ -194,6 +204,16 @@ export function parseProblemDetails(err: unknown): ProblemDetails {
     requestId: 'unavailable',
     timestamp: now,
   };
+}
+
+/** Ends the session on the server (revoking the refresh cookie), then clears local state. */
+export async function signOut(): Promise<void> {
+  try {
+    await apiClient.post('/auth/logout');
+  } catch {
+    // Already signed out or server unreachable: still clear the local session.
+  }
+  useAuthStore.getState().clearAuth();
 }
 
 export default apiClient;
