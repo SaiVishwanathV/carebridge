@@ -1,0 +1,806 @@
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import type { Request, Response } from 'express';
+import type { AuthTokenResponse, AuthUserDTO, UserRole } from '@carebridge/shared-types';
+import { v4 as uuidv4 } from 'uuid';
+import { env } from '../../config/env';
+import { getRedisClient } from '../../config/redis';
+import { logger } from '../../common/logger';
+import {
+  conflictError,
+  forbiddenError,
+  notFoundError,
+  unauthorizedError,
+  validationError,
+} from '../../common/errors';
+import {
+  AgencyModel,
+  LoginSecurityEventModel,
+  NurseProfileModel,
+  PatientProfileModel,
+  RefreshTokenModel,
+  SessionModel,
+  UserModel,
+  type UserDocument,
+} from '../../models';
+import { recordAuditEvent } from '../audit/audit.service';
+
+export const REFRESH_COOKIE_NAME = 'cb_refresh_token';
+export const OAUTH_PROVIDERS = ['google', 'apple', 'oidc'] as const;
+export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
+
+interface OidcStatePayload {
+  provider: OAuthProvider;
+  nonce: string;
+  codeVerifier: string;
+  redirectUri: string;
+  createdAt: number;
+}
+
+const inMemoryOidcStore = new Map<string, { payload: OidcStatePayload; expiresAt: number }>();
+
+export function sha256(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+export function parseDurationToSeconds(expr: string, fallbackSeconds = 900): number {
+  const trimmed = expr.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed);
+  }
+  const match = /^(\d+)([smhd])$/i.exec(trimmed);
+  if (!match) {
+    return fallbackSeconds;
+  }
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const multipliers: Record<string, number> = {
+    s: 1,
+    m: 60,
+    h: 3600,
+    d: 86400,
+  };
+  return amount * (multipliers[unit] ?? 60);
+}
+
+export function getClientIp(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+export function getUserAgent(req: Request): string {
+  const ua = req.headers['user-agent'];
+  return typeof ua === 'string' && ua.trim() ? ua.trim() : 'unknown';
+}
+
+export function getCorrelationId(req: Request): string | undefined {
+  const requestId = req.headers['x-request-id'];
+  return typeof requestId === 'string' && requestId.trim() ? requestId.trim() : undefined;
+}
+
+export function toAuthUserDTO(user: UserDocument): AuthUserDTO {
+  return {
+    id: user._id.toString(),
+    username: user.username,
+    email: user.email,
+    fullName: user.fullName,
+    ...(user.phone ? { phone: user.phone } : {}),
+    role: user.role,
+    status: user.status,
+    emailVerified: user.emailVerified,
+    createdAt: user.createdAt.toISOString(),
+  };
+}
+
+export function setRefreshCookie(res: Response, rawToken: string, maxAgeMs: number): void {
+  res.cookie(REFRESH_COOKIE_NAME, rawToken, {
+    httpOnly: true,
+    secure: Boolean(env.COOKIE_SECURE) || env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: maxAgeMs,
+  });
+}
+
+export function clearRefreshCookie(res: Response): void {
+  res.clearCookie(REFRESH_COOKIE_NAME, {
+    httpOnly: true,
+    secure: Boolean(env.COOKIE_SECURE) || env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+  });
+}
+
+function signAccessToken(user: UserDocument, sessionId: string): { accessToken: string; expiresIn: number } {
+  const expiresIn = parseDurationToSeconds(env.JWT_ACCESS_EXPIRES_IN, 900);
+  const accessToken = jwt.sign(
+    {
+      userId: user._id.toString(),
+      role: user.role,
+      sessionId,
+      email: user.email,
+    },
+    env.JWT_ACCESS_SECRET,
+    { expiresIn },
+  );
+  return { accessToken, expiresIn };
+}
+
+async function createSessionAndTokens(
+  user: UserDocument,
+  req: Request,
+  res: Response,
+): Promise<AuthTokenResponse> {
+  const refreshTtlSeconds = parseDurationToSeconds(env.JWT_REFRESH_EXPIRES_IN, 604800);
+  const refreshTtlMs = refreshTtlSeconds * 1000;
+  const expiresAt = new Date(Date.now() + refreshTtlMs);
+  const familyId = `fam_${uuidv4().replace(/-/g, '')}`;
+  const ipHash = sha256(getClientIp(req));
+  const userAgent = getUserAgent(req);
+
+  const session = await SessionModel.create({
+    userId: user._id,
+    familyId,
+    userAgent,
+    ipHash,
+    expiresAt,
+  });
+
+  const rawRefreshToken = crypto.randomBytes(48).toString('hex');
+  await RefreshTokenModel.create({
+    userId: user._id,
+    sessionId: session._id,
+    familyId,
+    tokenHash: sha256(rawRefreshToken),
+    expiresAt,
+  });
+
+  setRefreshCookie(res, rawRefreshToken, refreshTtlMs);
+  const { accessToken, expiresIn } = signAccessToken(user, session._id.toString());
+
+  return {
+    accessToken,
+    tokenType: 'Bearer',
+    expiresIn,
+    user: toAuthUserDTO(user),
+  };
+}
+
+async function emitSecurityEvent(params: {
+  userId?: UserDocument['_id'];
+  email?: string;
+  eventType: string;
+  req: Request;
+  success: boolean;
+  detail: string;
+}): Promise<void> {
+  try {
+    await LoginSecurityEventModel.create({
+      userId: params.userId,
+      email: params.email,
+      eventType: params.eventType,
+      ipAddress: getClientIp(params.req),
+      userAgent: getUserAgent(params.req),
+      success: params.success,
+      detail: params.detail,
+    });
+  } catch (err) {
+    logger.warn({ err, eventType: params.eventType }, 'Failed to emit login security event');
+  }
+}
+
+async function createRoleProfileSkeleton(
+  user: UserDocument,
+  role: 'PATIENT' | 'INDEPENDENT_NURSE' | 'AGENCY_OWNER',
+  phone?: string,
+): Promise<void> {
+  const shortId = user._id.toString().slice(-8).toUpperCase();
+
+  if (role === 'PATIENT') {
+    await PatientProfileModel.create({
+      userId: user._id,
+      city: 'Not specified',
+      state: 'Not specified',
+      addressLine: 'Not specified',
+      postalCode: '000000',
+      emergencyContactName: user.fullName,
+      emergencyContactPhone: phone ?? '0000000000',
+      allergies: [],
+      familyMembers: [],
+    });
+    return;
+  }
+
+  if (role === 'INDEPENDENT_NURSE') {
+    await NurseProfileModel.create({
+      userId: user._id,
+      isIndependent: true,
+      registrationNumber: `PENDING-${shortId}`,
+      councilName: 'Pending Council Verification',
+      verificationStatus: 'NOT_SUBMITTED',
+      specialties: [],
+      languages: [],
+      yearsExperience: 0,
+      city: 'Not specified',
+      state: 'Not specified',
+      serviceRadiusKm: 15,
+      bio: '',
+      hourlyRateInr: 0,
+      visitRateInr: 0,
+      enabledServiceIds: [],
+      availabilitySlots: [],
+    });
+    return;
+  }
+
+  await AgencyModel.create({
+    ownerUserId: user._id,
+    name: `${user.fullName} Care Agency`,
+    registrationNumber: `PENDING-${shortId}`,
+    verificationStatus: 'NOT_SUBMITTED',
+    city: 'Not specified',
+    state: 'Not specified',
+    address: 'Not specified',
+    contactPhone: phone ?? '0000000000',
+    contactEmail: user.email,
+    specialties: [],
+    enabledServiceIds: [],
+    staffUserIds: [],
+    startingRateInr: 0,
+  });
+}
+
+export interface RegisterInput {
+  username: string;
+  email: string;
+  password: string;
+  fullName: string;
+  phone?: string;
+  role: 'PATIENT' | 'INDEPENDENT_NURSE' | 'AGENCY_OWNER';
+}
+
+export async function registerUser(
+  input: RegisterInput,
+  req: Request,
+  res: Response,
+): Promise<AuthTokenResponse> {
+  const existing = await UserModel.findOne({
+    $or: [{ email: input.email }, { username: input.username }],
+  }).lean();
+
+  if (existing) {
+    throw conflictError('RESOURCE_CONFLICT', 'An account with this email or username already exists.');
+  }
+
+  const passwordHash = await bcrypt.hash(input.password, 12);
+
+  const user = await UserModel.create({
+    username: input.username,
+    email: input.email,
+    fullName: input.fullName,
+    phone: input.phone,
+    passwordHash,
+    role: input.role,
+    status: 'ACTIVE',
+    emailVerified: false,
+    failedLoginAttempts: 0,
+  });
+
+  await createRoleProfileSkeleton(user, input.role, input.phone);
+  const authResponse = await createSessionAndTokens(user, req, res);
+
+  await emitSecurityEvent({
+    userId: user._id,
+    email: user.email,
+    eventType: 'REGISTER_SUCCESS',
+    req,
+    success: true,
+    detail: `User registered with role ${input.role}`,
+  });
+
+  await recordAuditEvent({
+    actorId: user._id.toString(),
+    actorRole: user.role,
+    action: 'AUTH_REGISTER',
+    resourceType: 'User',
+    resourceId: user._id.toString(),
+    correlationId: getCorrelationId(req),
+    metadata: { role: user.role },
+  });
+
+  return authResponse;
+}
+
+export interface LoginInput {
+  identifier: string;
+  password: string;
+}
+
+export async function loginUser(
+  input: LoginInput,
+  req: Request,
+  res: Response,
+): Promise<AuthTokenResponse> {
+  const normalizedIdentifier = input.identifier.trim().toLowerCase();
+
+  const user = await UserModel.findOne({
+    $or: [{ email: normalizedIdentifier }, { username: normalizedIdentifier }],
+  });
+
+  if (!user) {
+    await emitSecurityEvent({
+      email: normalizedIdentifier,
+      eventType: 'LOGIN_FAILURE',
+      req,
+      success: false,
+      detail: 'Account not found for identifier',
+    });
+    throw unauthorizedError('AUTH_INVALID_CREDENTIALS', 'Invalid email/username or password.');
+  }
+
+  if (user.status === 'SUSPENDED') {
+    await emitSecurityEvent({
+      userId: user._id,
+      email: user.email,
+      eventType: 'LOGIN_BLOCKED_SUSPENDED',
+      req,
+      success: false,
+      detail: 'Login attempt on suspended account',
+    });
+    throw forbiddenError('AUTH_ACCOUNT_SUSPENDED', 'Your account is suspended. Please contact support.');
+  }
+
+  if (user.status === 'DEACTIVATED') {
+    await emitSecurityEvent({
+      userId: user._id,
+      email: user.email,
+      eventType: 'LOGIN_BLOCKED_DEACTIVATED',
+      req,
+      success: false,
+      detail: 'Login attempt on deactivated account',
+    });
+    throw forbiddenError('AUTH_ACCOUNT_DEACTIVATED', 'Your account has been deactivated.');
+  }
+
+  const passwordValid = await bcrypt.compare(input.password, user.passwordHash);
+  if (!passwordValid) {
+    user.failedLoginAttempts += 1;
+    await user.save();
+
+    await emitSecurityEvent({
+      userId: user._id,
+      email: user.email,
+      eventType: 'LOGIN_FAILURE',
+      req,
+      success: false,
+      detail: 'Invalid password',
+    });
+    throw unauthorizedError('AUTH_INVALID_CREDENTIALS', 'Invalid email/username or password.');
+  }
+
+  if (user.failedLoginAttempts > 0 || user.lockedUntil) {
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
+    await user.save();
+  }
+
+  const authResponse = await createSessionAndTokens(user, req, res);
+
+  await emitSecurityEvent({
+    userId: user._id,
+    email: user.email,
+    eventType: 'LOGIN_SUCCESS',
+    req,
+    success: true,
+    detail: 'User authenticated with password',
+  });
+
+  await recordAuditEvent({
+    actorId: user._id.toString(),
+    actorRole: user.role,
+    action: 'AUTH_LOGIN',
+    resourceType: 'Session',
+    resourceId: user._id.toString(),
+    correlationId: getCorrelationId(req),
+  });
+
+  return authResponse;
+}
+
+export async function refreshAuthSession(
+  rawToken: string | undefined,
+  req: Request,
+  res: Response,
+): Promise<AuthTokenResponse> {
+  if (!rawToken || !rawToken.trim()) {
+    throw unauthorizedError('AUTH_REFRESH_TOKEN_MISSING', 'Refresh token is required.');
+  }
+
+  const tokenHash = sha256(rawToken.trim());
+  const existingToken = await RefreshTokenModel.findOne({ tokenHash });
+
+  if (!existingToken) {
+    throw unauthorizedError('AUTH_REFRESH_TOKEN_INVALID', 'Refresh token is invalid.');
+  }
+
+  if (existingToken.revokedAt) {
+    const now = new Date();
+    await Promise.all([
+      RefreshTokenModel.updateMany(
+        { familyId: existingToken.familyId, revokedAt: null },
+        { $set: { revokedAt: now } },
+      ),
+      SessionModel.updateMany(
+        { familyId: existingToken.familyId, revokedAt: null },
+        { $set: { revokedAt: now } },
+      ),
+    ]);
+
+    await emitSecurityEvent({
+      userId: existingToken.userId,
+      eventType: 'REFRESH_REUSE_DETECTED',
+      req,
+      success: false,
+      detail: `Refresh token reuse detected for family ${existingToken.familyId}`,
+    });
+
+    clearRefreshCookie(res);
+    throw unauthorizedError(
+      'AUTH_REFRESH_REUSE_DETECTED',
+      'Refresh token reuse detected. All sessions in this family have been revoked.',
+    );
+  }
+
+  if (existingToken.expiresAt <= new Date()) {
+    throw unauthorizedError('AUTH_REFRESH_TOKEN_EXPIRED', 'Refresh token has expired.');
+  }
+
+  const session = await SessionModel.findById(existingToken.sessionId);
+  if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+    throw unauthorizedError('AUTH_SESSION_REVOKED', 'Session has been revoked or expired.');
+  }
+
+  const user = await UserModel.findById(existingToken.userId);
+  if (!user || user.status === 'SUSPENDED' || user.status === 'DEACTIVATED') {
+    throw unauthorizedError('AUTH_ACCOUNT_INACTIVE', 'User account is not active.');
+  }
+
+  const refreshTtlSeconds = parseDurationToSeconds(env.JWT_REFRESH_EXPIRES_IN, 604800);
+  const refreshTtlMs = refreshTtlSeconds * 1000;
+  const newExpiresAt = new Date(Date.now() + refreshTtlMs);
+  const newRawToken = crypto.randomBytes(48).toString('hex');
+  const newTokenHash = sha256(newRawToken);
+
+  existingToken.revokedAt = new Date();
+  existingToken.replacedByTokenHash = newTokenHash;
+  await existingToken.save();
+
+  await RefreshTokenModel.create({
+    userId: user._id,
+    sessionId: session._id,
+    familyId: existingToken.familyId,
+    tokenHash: newTokenHash,
+    expiresAt: newExpiresAt,
+  });
+
+  session.expiresAt = newExpiresAt;
+  await session.save();
+
+  setRefreshCookie(res, newRawToken, refreshTtlMs);
+  const { accessToken, expiresIn } = signAccessToken(user, session._id.toString());
+
+  return {
+    accessToken,
+    tokenType: 'Bearer',
+    expiresIn,
+    user: toAuthUserDTO(user),
+  };
+}
+
+export async function logoutCurrentSession(
+  userId: string,
+  sessionId: string,
+  role: UserRole,
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const now = new Date();
+  await Promise.all([
+    SessionModel.updateOne({ _id: sessionId, userId, revokedAt: null }, { $set: { revokedAt: now } }),
+    RefreshTokenModel.updateMany({ sessionId, userId, revokedAt: null }, { $set: { revokedAt: now } }),
+  ]);
+
+  clearRefreshCookie(res);
+
+  await recordAuditEvent({
+    actorId: userId,
+    actorRole: role,
+    action: 'AUTH_LOGOUT',
+    resourceType: 'Session',
+    resourceId: sessionId,
+    correlationId: getCorrelationId(req),
+  });
+}
+
+export async function logoutAllSessions(
+  userId: string,
+  role: UserRole,
+  req: Request,
+  res: Response,
+): Promise<number> {
+  const now = new Date();
+  const [sessionResult] = await Promise.all([
+    SessionModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: now } }),
+    RefreshTokenModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: now } }),
+  ]);
+
+  clearRefreshCookie(res);
+
+  await recordAuditEvent({
+    actorId: userId,
+    actorRole: role,
+    action: 'AUTH_LOGOUT_ALL',
+    resourceType: 'Session',
+    resourceId: userId,
+    correlationId: getCorrelationId(req),
+    metadata: { revokedCount: sessionResult.modifiedCount },
+  });
+
+  return sessionResult.modifiedCount;
+}
+
+export async function listActiveSessions(userId: string, currentSessionId: string) {
+  const sessions = await SessionModel.find({
+    userId,
+    revokedAt: null,
+    expiresAt: { $gt: new Date() },
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  return sessions.map((session) => ({
+    id: session._id.toString(),
+    userAgent: session.userAgent,
+    ipHash: session.ipHash,
+    isCurrent: session._id.toString() === currentSessionId,
+    expiresAt: session.expiresAt.toISOString(),
+    createdAt: session.createdAt.toISOString(),
+  }));
+}
+
+export async function revokeUserSessions(
+  userId: string,
+  currentSessionId: string,
+  targetSessionId: string | undefined,
+  res: Response,
+): Promise<number> {
+  const now = new Date();
+
+  if (targetSessionId) {
+    const [sessionResult] = await Promise.all([
+      SessionModel.updateOne(
+        { _id: targetSessionId, userId, revokedAt: null },
+        { $set: { revokedAt: now } },
+      ),
+      RefreshTokenModel.updateMany(
+        { sessionId: targetSessionId, userId, revokedAt: null },
+        { $set: { revokedAt: now } },
+      ),
+    ]);
+
+    if (targetSessionId === currentSessionId) {
+      clearRefreshCookie(res);
+    }
+    return sessionResult.modifiedCount;
+  }
+
+  const [sessionResult] = await Promise.all([
+    SessionModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: now } }),
+    RefreshTokenModel.updateMany({ userId, revokedAt: null }, { $set: { revokedAt: now } }),
+  ]);
+
+  clearRefreshCookie(res);
+  return sessionResult.modifiedCount;
+}
+
+async function storeOidcState(state: string, payload: OidcStatePayload): Promise<void> {
+  const ttlSeconds = 600;
+  try {
+    const redis = getRedisClient();
+    await redis.set(`oauth:state:${state}`, JSON.stringify(payload), 'EX', ttlSeconds);
+    return;
+  } catch {
+    // Fallback to in-memory store when Redis is unavailable
+  }
+  inMemoryOidcStore.set(state, {
+    payload,
+    expiresAt: Date.now() + ttlSeconds * 1000,
+  });
+}
+
+async function consumeOidcState(state: string): Promise<OidcStatePayload | null> {
+  try {
+    const redis = getRedisClient();
+    const key = `oauth:state:${state}`;
+    const raw = await redis.get(key);
+    if (raw) {
+      await redis.del(key);
+      return JSON.parse(raw) as OidcStatePayload;
+    }
+  } catch {
+    // Fallback to in-memory store when Redis is unavailable
+  }
+
+  const entry = inMemoryOidcStore.get(state);
+  if (!entry) {
+    return null;
+  }
+  inMemoryOidcStore.delete(state);
+  if (entry.expiresAt <= Date.now()) {
+    return null;
+  }
+  return entry.payload;
+}
+
+export async function createOidcAuthorizePayload(
+  provider: string,
+  redirectUri?: string,
+): Promise<{
+  provider: OAuthProvider;
+  mode: 'placeholder';
+  authorizationUrl: string;
+  state: string;
+  nonce: string;
+  codeChallengeMethod: 'S256';
+  message: string;
+}> {
+  if (!OAUTH_PROVIDERS.includes(provider as OAuthProvider)) {
+    throw validationError([
+      {
+        field: 'provider',
+        location: 'path',
+        code: 'VALIDATION_ERROR',
+        message: `Unsupported OAuth provider '${provider}'. Supported: ${OAUTH_PROVIDERS.join(', ')}.`,
+      },
+    ]);
+  }
+
+  const typedProvider = provider as OAuthProvider;
+  const state = crypto.randomBytes(24).toString('base64url');
+  const nonce = crypto.randomBytes(24).toString('base64url');
+  const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  const resolvedRedirectUri =
+    redirectUri?.trim() || `${env.FRONTEND_URL}/auth/oauth/${typedProvider}/callback`;
+
+  await storeOidcState(state, {
+    provider: typedProvider,
+    nonce,
+    codeVerifier,
+    redirectUri: resolvedRedirectUri,
+    createdAt: Date.now(),
+  });
+
+  const providerAuthEndpoints: Record<OAuthProvider, string> = {
+    google: 'https://accounts.google.com/o/oauth2/v2/auth',
+    apple: 'https://appleid.apple.com/auth/authorize',
+    oidc: `${env.FRONTEND_URL}/oidc/authorize`,
+  };
+
+  const url = new URL(providerAuthEndpoints[typedProvider]);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('scope', 'openid email profile');
+  url.searchParams.set('redirect_uri', resolvedRedirectUri);
+  url.searchParams.set('state', state);
+  url.searchParams.set('nonce', nonce);
+  url.searchParams.set('code_challenge', codeChallenge);
+  url.searchParams.set('code_challenge_method', 'S256');
+
+  return {
+    provider: typedProvider,
+    mode: 'placeholder',
+    authorizationUrl: url.toString(),
+    state,
+    nonce,
+    codeChallengeMethod: 'S256',
+    message: `OIDC authorization URL generated for ${typedProvider} in test/demo placeholder mode.`,
+  };
+}
+
+export async function verifyOidcCallback(
+  provider: string,
+  state: string | undefined,
+  code: string | undefined,
+): Promise<{
+  provider: OAuthProvider;
+  mode: 'placeholder';
+  status: string;
+  state: string;
+  code: string | null;
+  redirectUri: string;
+  message: string;
+}> {
+  if (!OAUTH_PROVIDERS.includes(provider as OAuthProvider)) {
+    throw validationError([
+      {
+        field: 'provider',
+        location: 'path',
+        code: 'VALIDATION_ERROR',
+        message: `Unsupported OAuth provider '${provider}'.`,
+      },
+    ]);
+  }
+
+  if (!state || !state.trim()) {
+    throw validationError([
+      {
+        field: 'state',
+        location: 'query',
+        code: 'VALIDATION_ERROR',
+        message: 'OAuth state parameter is required.',
+      },
+    ]);
+  }
+
+  const stored = await consumeOidcState(state.trim());
+  if (!stored || stored.provider !== provider) {
+    throw unauthorizedError('AUTH_OAUTH_STATE_INVALID', 'OAuth state is invalid or expired.');
+  }
+
+  return {
+    provider: provider as OAuthProvider,
+    mode: 'placeholder',
+    status: 'OIDC_CALLBACK_VERIFIED',
+    state: state.trim(),
+    code: code?.trim() || null,
+    redirectUri: stored.redirectUri,
+    message: `OIDC callback verified for ${provider} in test/demo placeholder mode.`,
+  };
+}
+
+export async function getCurrentUserProfile(userId: string): Promise<AuthUserDTO> {
+  const user = await UserModel.findById(userId);
+  if (!user) {
+    throw notFoundError('User account not found.');
+  }
+  return toAuthUserDTO(user);
+}
+
+export async function updateCurrentUserProfile(
+  userId: string,
+  updates: { fullName?: string; phone?: string },
+  req: Request,
+): Promise<AuthUserDTO> {
+  const user = await UserModel.findById(userId);
+  if (!user) {
+    throw notFoundError('User account not found.');
+  }
+
+  if (updates.fullName !== undefined) {
+    user.fullName = updates.fullName;
+  }
+  if (updates.phone !== undefined) {
+    user.phone = updates.phone;
+  }
+  await user.save();
+
+  await recordAuditEvent({
+    actorId: user._id.toString(),
+    actorRole: user.role,
+    action: 'USER_PROFILE_UPDATED',
+    resourceType: 'User',
+    resourceId: user._id.toString(),
+    correlationId: getCorrelationId(req),
+    metadata: {
+      updatedFields: Object.keys(updates).filter(
+        (key) => updates[key as keyof typeof updates] !== undefined,
+      ),
+    },
+  });
+
+  return toAuthUserDTO(user);
+}
