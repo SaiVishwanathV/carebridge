@@ -90,6 +90,9 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-false}
       SMTP_IGNORE_TLS: ${SMTP_IGNORE_TLS:-true}
       SMTP_FROM: ${SMTP_FROM:-no-reply@carebridge.in}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost/api/v1/auth/oauth/google/callback}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

@@ -43,6 +43,9 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().default('no-reply@carebridge.in'),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_REDIRECT_URI: z.string().optional(),
 }).superRefine((val, ctx) => {
   if (val.NODE_ENV === 'production') {
     if (val.JWT_ACCESS_SECRET.startsWith('dev_') || val.JWT_ACCESS_SECRET.length < 32) {

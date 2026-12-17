@@ -233,6 +233,42 @@ export function RegisterPage() {
             })}
           </div>
 
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              fullWidth
+              onClick={async () => {
+                setApiError(null);
+                try {
+                  const res = await apiClient.get<{ authorizationUrl?: string }>(
+                    '/auth/oauth/google/authorize',
+                    { params: { role: selectedRole } },
+                  );
+                  if (res.data.authorizationUrl) {
+                    window.location.assign(res.data.authorizationUrl);
+                  }
+                } catch (err) {
+                  setApiError(parseProblemDetails(err));
+                }
+              }}
+            >
+              Continue with Google
+            </Button>
+          </div>
+
+          <div className="relative my-5">
+            <div className="absolute inset-0 flex items-center" aria-hidden="true">
+              <div className="w-full border-t border-slate-200" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-white px-2.5 text-slate-500 font-medium">
+                Or register with email
+              </span>
+            </div>
+          </div>
+
           {apiError && (
             <ErrorBanner
               error={apiError}

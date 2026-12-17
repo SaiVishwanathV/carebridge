@@ -19,6 +19,7 @@ import {
 } from '../../common/errors';
 import {
   AgencyModel,
+  ExternalIdentityModel,
   LoginSecurityEventModel,
   NurseProfileModel,
   PatientProfileModel,
@@ -34,15 +35,28 @@ export const REFRESH_COOKIE_NAME = 'cb_refresh_token';
 export const OAUTH_PROVIDERS = ['google', 'apple', 'oidc'] as const;
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 
+type OAuthRegisterRole = 'PATIENT' | 'INDEPENDENT_NURSE' | 'AGENCY_OWNER';
+
 interface OidcStatePayload {
   provider: OAuthProvider;
   nonce: string;
   codeVerifier: string;
   redirectUri: string;
+  role: OAuthRegisterRole;
   createdAt: number;
 }
 
 const inMemoryOidcStore = new Map<string, { payload: OidcStatePayload; expiresAt: number }>();
+const inMemoryOAuthHandoffStore = new Map<string, { auth: AuthTokenResponse; expiresAt: number }>();
+
+function isGoogleOAuthConfigured(): boolean {
+  return Boolean(
+    env.GOOGLE_CLIENT_ID &&
+      env.GOOGLE_CLIENT_SECRET &&
+      !env.GOOGLE_CLIENT_ID.startsWith('replace_with_') &&
+      !env.GOOGLE_CLIENT_SECRET.startsWith('replace_with_'),
+  );
+}
 
 export function sha256(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex');
@@ -657,9 +671,10 @@ async function consumeOidcState(state: string): Promise<OidcStatePayload | null>
 export async function createOidcAuthorizePayload(
   provider: string,
   redirectUri?: string,
+  role?: string,
 ): Promise<{
   provider: OAuthProvider;
-  mode: 'placeholder';
+  mode: 'live' | 'placeholder';
   authorizationUrl: string;
   state: string;
   nonce: string;
@@ -678,18 +693,28 @@ export async function createOidcAuthorizePayload(
   }
 
   const typedProvider = provider as OAuthProvider;
+  const liveGoogle = typedProvider === 'google' && isGoogleOAuthConfigured();
   const state = crypto.randomBytes(24).toString('base64url');
   const nonce = crypto.randomBytes(24).toString('base64url');
   const codeVerifier = crypto.randomBytes(32).toString('base64url');
   const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+
+  const allowedRoles: OAuthRegisterRole[] = ['PATIENT', 'INDEPENDENT_NURSE', 'AGENCY_OWNER'];
+  const normalizedRole: OAuthRegisterRole = allowedRoles.includes(role as OAuthRegisterRole)
+    ? (role as OAuthRegisterRole)
+    : 'PATIENT';
+
   const resolvedRedirectUri =
-    redirectUri?.trim() || `${env.FRONTEND_URL}/auth/oauth/${typedProvider}/callback`;
+    (liveGoogle ? env.GOOGLE_REDIRECT_URI?.trim() : undefined) ||
+    redirectUri?.trim() ||
+    `${env.FRONTEND_URL}/api/v1/auth/oauth/${typedProvider}/callback`;
 
   await storeOidcState(state, {
     provider: typedProvider,
     nonce,
     codeVerifier,
     redirectUri: resolvedRedirectUri,
+    role: normalizedRole,
     createdAt: Date.now(),
   });
 
@@ -707,31 +732,83 @@ export async function createOidcAuthorizePayload(
   url.searchParams.set('nonce', nonce);
   url.searchParams.set('code_challenge', codeChallenge);
   url.searchParams.set('code_challenge_method', 'S256');
+  if (liveGoogle && env.GOOGLE_CLIENT_ID) {
+    url.searchParams.set('client_id', env.GOOGLE_CLIENT_ID);
+    url.searchParams.set('access_type', 'offline');
+    url.searchParams.set('prompt', 'select_account');
+  }
 
   return {
     provider: typedProvider,
-    mode: 'placeholder',
+    mode: liveGoogle ? 'live' : 'placeholder',
     authorizationUrl: url.toString(),
     state,
     nonce,
     codeChallengeMethod: 'S256',
-    message: `OIDC authorization URL generated for ${typedProvider} in test/demo placeholder mode.`,
+    message: liveGoogle
+      ? 'Google OAuth authorization URL generated.'
+      : `OIDC authorization URL generated for ${typedProvider} in test/demo placeholder mode.`,
   };
+}
+
+async function storeOAuthHandoff(handoff: string, auth: AuthTokenResponse): Promise<void> {
+  const ttlSeconds = 60;
+  try {
+    const redis = getRedisClient();
+    if (redis.status === 'ready') {
+      await redis.set(`cb:oauth_handoff:${handoff}`, JSON.stringify(auth), 'EX', ttlSeconds);
+      return;
+    }
+  } catch {
+    // fallback
+  }
+  inMemoryOAuthHandoffStore.set(handoff, {
+    auth,
+    expiresAt: Date.now() + ttlSeconds * 1000,
+  });
+}
+
+export async function exchangeOAuthHandoff(handoff: string): Promise<AuthTokenResponse> {
+  const key = `cb:oauth_handoff:${handoff.trim()}`;
+  try {
+    const redis = getRedisClient();
+    if (redis.status === 'ready') {
+      const raw = await redis.get(key);
+      if (raw) {
+        await redis.del(key);
+        return JSON.parse(raw) as AuthTokenResponse;
+      }
+    }
+  } catch {
+    // fallback
+  }
+
+  const entry = inMemoryOAuthHandoffStore.get(handoff.trim());
+  inMemoryOAuthHandoffStore.delete(handoff.trim());
+  if (!entry || entry.expiresAt <= Date.now()) {
+    throw unauthorizedError('AUTH_OAUTH_STATE_INVALID', 'OAuth handoff code is invalid or expired.');
+  }
+  return entry.auth;
 }
 
 export async function verifyOidcCallback(
   provider: string,
   state: string | undefined,
   code: string | undefined,
-): Promise<{
-  provider: OAuthProvider;
-  mode: 'placeholder';
-  status: string;
-  state: string;
-  code: string | null;
-  redirectUri: string;
-  message: string;
-}> {
+  req?: Request,
+  res?: Response,
+): Promise<
+  | { mode: 'redirect'; redirectTo: string }
+  | {
+      provider: OAuthProvider;
+      mode: 'placeholder';
+      status: string;
+      state: string;
+      code: string | null;
+      redirectUri: string;
+      message: string;
+    }
+> {
   if (!OAUTH_PROVIDERS.includes(provider as OAuthProvider)) {
     throw validationError([
       {
@@ -757,6 +834,145 @@ export async function verifyOidcCallback(
   const stored = await consumeOidcState(state.trim());
   if (!stored || stored.provider !== provider) {
     throw unauthorizedError('AUTH_OAUTH_STATE_INVALID', 'OAuth state is invalid or expired.');
+  }
+
+  if (provider === 'google' && isGoogleOAuthConfigured() && code && req && res) {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: code.trim(),
+        client_id: env.GOOGLE_CLIENT_ID!,
+        client_secret: env.GOOGLE_CLIENT_SECRET!,
+        redirect_uri: stored.redirectUri,
+        grant_type: 'authorization_code',
+        code_verifier: stored.codeVerifier,
+      }),
+    });
+
+    if (!tokenRes.ok) {
+      throw unauthorizedError('AUTH_TOKEN_INVALID', 'Failed to exchange Google authorization code.');
+    }
+
+    const tokenJson = (await tokenRes.json()) as { id_token?: string };
+    if (!tokenJson.id_token) {
+      throw unauthorizedError('AUTH_TOKEN_INVALID', 'Google response did not include an ID token.');
+    }
+
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tokenJson.id_token)}`,
+    );
+    if (!verifyRes.ok) {
+      throw unauthorizedError('AUTH_TOKEN_INVALID', 'Google ID token verification failed.');
+    }
+
+    const claims = (await verifyRes.json()) as {
+      aud?: string;
+      iss?: string;
+      sub?: string;
+      email?: string;
+      email_verified?: string | boolean;
+      name?: string;
+      nonce?: string;
+    };
+
+    const emailVerified = claims.email_verified === true || claims.email_verified === 'true';
+    if (
+      claims.aud !== env.GOOGLE_CLIENT_ID ||
+      !claims.sub ||
+      !claims.email ||
+      !emailVerified ||
+      (claims.nonce && claims.nonce !== stored.nonce)
+    ) {
+      throw unauthorizedError('AUTH_TOKEN_INVALID', 'Google ID token claims did not match.');
+    }
+
+    const email = claims.email.trim().toLowerCase();
+    const providerSubjectId = claims.sub;
+
+    let extIdentity = await ExternalIdentityModel.findOne({
+      provider: 'google',
+      providerSubjectId,
+    });
+
+    let user: UserDocument | null = null;
+    if (extIdentity) {
+      user = await UserModel.findById(extIdentity.userId);
+    }
+
+    if (!user) {
+      user = await UserModel.findOne({ email });
+      if (!user) {
+        const baseUsername = email
+          .split('@')[0]
+          .replace(/[^a-zA-Z0-9_.-]/g, '')
+          .slice(0, 24);
+        const uniqueSuffix = crypto.randomBytes(3).toString('hex');
+        const username = `${baseUsername || 'user'}_${uniqueSuffix}`.toLowerCase();
+        const randomPasswordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
+
+        user = await UserModel.create({
+          username,
+          email,
+          fullName: claims.name?.trim() || email.split('@')[0],
+          passwordHash: randomPasswordHash,
+          role: stored.role,
+          status: 'ACTIVE',
+          emailVerified: true,
+          failedLoginAttempts: 0,
+        });
+
+        await createRoleProfileSkeleton(user, stored.role);
+      } else if (!user.emailVerified) {
+        user.emailVerified = true;
+        await user.save();
+      }
+
+      if (!extIdentity) {
+        extIdentity = await ExternalIdentityModel.create({
+          userId: user._id,
+          provider: 'google',
+          providerSubjectId,
+          emailAtProvider: email,
+        });
+      }
+    }
+
+    if (user.status === 'SUSPENDED') {
+      throw forbiddenError('AUTH_ACCOUNT_SUSPENDED', 'Your account is suspended. Please contact support.');
+    }
+    if (user.status === 'DEACTIVATED') {
+      throw forbiddenError('AUTH_ACCOUNT_DEACTIVATED', 'Your account has been deactivated.');
+    }
+
+    const authResponse = await createSessionAndTokens(user, req, res);
+
+    await emitSecurityEvent({
+      userId: user._id,
+      email: user.email,
+      eventType: 'OAUTH_LOGIN_SUCCESS',
+      req,
+      success: true,
+      detail: 'User authenticated via Google OAuth',
+    });
+
+    await recordAuditEvent({
+      actorId: user._id.toString(),
+      actorRole: user.role,
+      action: 'AUTH_OAUTH_LOGIN',
+      resourceType: 'Session',
+      resourceId: user._id.toString(),
+      correlationId: getCorrelationId(req),
+      metadata: { provider: 'google' },
+    });
+
+    const handoff = crypto.randomBytes(24).toString('base64url');
+    await storeOAuthHandoff(handoff, authResponse);
+
+    return {
+      mode: 'redirect',
+      redirectTo: `${env.FRONTEND_URL}/oauth/callback?handoff=${encodeURIComponent(handoff)}`,
+    };
   }
 
   return {

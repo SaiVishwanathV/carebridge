@@ -8,6 +8,7 @@ import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { VerifyEmailPage } from './features/auth/VerifyEmailPage';
 import { ForgotResetPasswordPage } from './features/auth/ForgotResetPasswordPage';
+import { OAuthCallbackPage } from './features/auth/OAuthCallbackPage';
 import { LandingPlatformPage } from './features/platform/LandingPlatformPage';
 import { ProviderProfilePage } from './features/platform/ProviderProfilePage';
 import { PatientDashboardPage } from './features/patient/PatientDashboardPage';
@@ -68,6 +69,7 @@ export function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/forgot-password" element={<ForgotResetPasswordPage />} />
           <Route path="/reset-password" element={<ForgotResetPasswordPage />} />
+          <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
 
           {/* Patient Portal */}
           <Route

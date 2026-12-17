@@ -4,6 +4,7 @@ import { requireAuth } from '../../common/middleware/auth';
 import {
   REFRESH_COOKIE_NAME,
   createOidcAuthorizePayload,
+  exchangeOAuthHandoff,
   getCurrentUserProfile,
   listActiveSessions,
   loginUser,
@@ -151,7 +152,8 @@ authRouter.get(
   asyncHandler(async (req, res) => {
     const provider = String(req.params.provider ?? '');
     const redirectUri = typeof req.query.redirectUri === 'string' ? req.query.redirectUri : undefined;
-    const payload = await createOidcAuthorizePayload(provider, redirectUri);
+    const role = typeof req.query.role === 'string' ? req.query.role : undefined;
+    const payload = await createOidcAuthorizePayload(provider, redirectUri, role);
     res.status(200).json(payload);
   }),
 );
@@ -162,8 +164,21 @@ authRouter.get(
     const provider = String(req.params.provider ?? '');
     const state = typeof req.query.state === 'string' ? req.query.state : undefined;
     const code = typeof req.query.code === 'string' ? req.query.code : undefined;
-    const payload = await verifyOidcCallback(provider, state, code);
+    const payload = await verifyOidcCallback(provider, state, code, req, res);
+    if ('mode' in payload && payload.mode === 'redirect') {
+      res.redirect(302, payload.redirectTo);
+      return;
+    }
     res.status(200).json(payload);
+  }),
+);
+
+authRouter.post(
+  '/oauth/exchange',
+  asyncHandler(async (req, res) => {
+    const body = z.object({ handoff: z.string().trim().min(1) }).parse(req.body);
+    const auth = await exchangeOAuthHandoff(body.handoff);
+    res.status(200).json(auth);
   }),
 );
 
