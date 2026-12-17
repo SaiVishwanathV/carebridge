@@ -151,4 +151,41 @@ describe('CareBridge API Contract Tests', () => {
       code: 'AUTH_TOKEN_MISSING',
     });
   });
+
+  it('11. POST /api/v1/auth/forgot-password with invalid email returns 400 VALIDATION_ERROR', async () => {
+    const res = await request(app).post('/api/v1/auth/forgot-password').send({
+      email: 'not-an-email',
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.body).toMatchObject({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+    });
+  });
+
+  it('12. POST /api/v1/auth/reset-password without code or token returns 400 VALIDATION_ERROR', async () => {
+    const res = await request(app).post('/api/v1/auth/reset-password').send({
+      email: 'patient@carebridge.test',
+      newPassword: 'new-password-123',
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.body).toMatchObject({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+    });
+  });
+
+  it("13. GET /api/v1/auth/oauth/google/authorize returns S256 code challenge", async () => {
+    const res = await request(app).get('/api/v1/auth/oauth/google/authorize');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      provider: 'google',
+      codeChallengeMethod: 'S256',
+    });
+  });
 });

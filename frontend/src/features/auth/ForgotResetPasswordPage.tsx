@@ -5,6 +5,7 @@ import { apiClient, parseProblemDetails } from '../../api/client';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { ErrorBanner } from '../../components/ui/StateViews';
 
 export function ForgotResetPasswordPage() {
   const [searchParams] = useSearchParams();
@@ -87,11 +88,7 @@ export function ForgotResetPasswordPage() {
           </div>
         </div>
 
-        {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        <ErrorBanner error={error} />
         {message && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
             {message}
