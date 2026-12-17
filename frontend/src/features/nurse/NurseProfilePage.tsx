@@ -46,12 +46,6 @@ const NURSE_NAV_ITEMS: PortalNavItem[] = [
   },
 ];
 
-interface NurseServiceSetting {
-  serviceCategoryId: string;
-  customRateInr?: number;
-  isEnabled?: boolean;
-}
-
 interface NurseProfileDTO {
   id: string;
   verificationStatus: VerificationStatus;
@@ -67,8 +61,7 @@ interface NurseProfileDTO {
   hourlyRateInr?: number;
   visitRateInr?: number;
   isAvailable?: boolean;
-  serviceCategoryIds?: string[];
-  services?: NurseServiceSetting[];
+  enabledServices?: { _id: string }[];
 }
 
 function unwrapServices(
@@ -113,7 +106,7 @@ export function NurseProfilePage() {
       const [profileRes, servicesRes] = await Promise.all([
         apiClient.get<NurseProfileDTO>('/nurses/me'),
         apiClient
-          .get<ServiceCategoryDTO[] | PaginatedResponse<ServiceCategoryDTO>>('/services')
+          .get<ServiceCategoryDTO[] | PaginatedResponse<ServiceCategoryDTO>>('/services/categories')
           .catch(() => ({ data: [] as ServiceCategoryDTO[] })),
       ]);
 
@@ -133,17 +126,7 @@ export function NurseProfilePage() {
       const servicesList = unwrapServices(servicesRes.data);
       setCatalogServices(servicesList);
 
-      if (Array.isArray(data.serviceCategoryIds) && data.serviceCategoryIds.length > 0) {
-        setSelectedServiceIds(data.serviceCategoryIds);
-      } else if (Array.isArray(data.services) && data.services.length > 0) {
-        setSelectedServiceIds(
-          data.services
-            .filter((s) => s.isEnabled !== false)
-            .map((s) => s.serviceCategoryId)
-        );
-      } else {
-        setSelectedServiceIds([]);
-      }
+      setSelectedServiceIds((data.enabledServices ?? []).map((s) => s._id));
     } catch (err) {
       setLoadError(parseProblemDetails(err));
     } finally {
@@ -206,7 +189,6 @@ export function NurseProfilePage() {
     try {
       await apiClient.put('/nurses/me/services', {
         serviceCategoryIds: selectedServiceIds,
-        serviceIds: selectedServiceIds,
       });
       setServicesSaved(true);
     } catch (err) {

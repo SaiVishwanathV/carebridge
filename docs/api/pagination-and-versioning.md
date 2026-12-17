@@ -16,7 +16,7 @@ This document defines the cross-cutting API conventions enforced across all `/ap
      }
    }
    ```
-2. **Collection / List Endpoints** (`GET /marketplace/providers`, `GET /bookings`, `GET /audit/events`, etc.) return a paginated envelope:
+2. **Collection / List Endpoints** (`GET /platform/providers`, `GET /bookings`, `GET /audit/events`, etc.) return a paginated envelope:
    ```json
    {
      "data": [ ... ],

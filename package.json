@@ -11,7 +11,7 @@
     "dev:backend": "npm --workspace=backend run dev",
     "dev:frontend": "npm --workspace=frontend run dev",
     "build": "npm --workspace=packages/shared-types run build && npm --workspace=backend run build && npm --workspace=frontend run build",
-    "typecheck": "npm --workspace=packages/shared-types run typecheck && npm --workspace=backend run typecheck && npm --workspace=frontend run typecheck",
+    "typecheck": "npm --workspace=packages/shared-types run build && npm --workspace=backend run typecheck && npm --workspace=frontend run typecheck",
     "test:backend": "npm --workspace=backend run test",
     "test:frontend": "npm --workspace=frontend run test",
     "seed": "npm --workspace=backend run seed",

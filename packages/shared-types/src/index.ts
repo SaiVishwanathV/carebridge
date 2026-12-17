@@ -89,7 +89,7 @@ export interface ServiceCategoryDTO {
   isActive: boolean;
 }
 
-export interface MarketplaceProviderSummary {
+export interface PlatformProviderSummary {
   id: string;
   providerType: ProviderType;
   displayName: string;

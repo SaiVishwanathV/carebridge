@@ -24,6 +24,7 @@ import {
   formatDateTime,
   getHealthPillClasses,
   normalizeHealthResponse,
+  toSecurityEventItem,
   truncateHash,
   type AdminUserItem,
   type DependencyHealth,
@@ -110,7 +111,7 @@ export function AdminHealthSecurityPage() {
 
       setHealth(normalizeHealthResponse(healthRes.data));
       setSecurityEvents(
-        extractArray<SecurityEventItem>(securityRes.data, ['data', 'events', 'alerts', 'items'])
+        extractArray<Record<string, unknown>>(securityRes.data).map(toSecurityEventItem)
       );
       setUsers(extractArray<AdminUserItem>(usersRes.data, ['data', 'users', 'items']));
     } catch (err) {
@@ -317,7 +318,7 @@ export function AdminHealthSecurityPage() {
         </section>
 
         {/* User Management Table */}
-        <section id="users" aria-label="User management">
+        <section id="users" className="scroll-mt-20" aria-label="User management">
           <Card>
             <CardHeader className="flex-col gap-4">
               <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

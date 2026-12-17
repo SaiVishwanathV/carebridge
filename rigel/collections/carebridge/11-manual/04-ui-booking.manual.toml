@@ -1,0 +1,8 @@
+name = "UI · Booking, payment and admin screens"
+seq = 4
+instructions = "Run TC-BOOK-01, TC-PAY-01, TC-ADM-02 and TC-ADM-06 in a browser."
+
+[validation]
+verifies = ["FR-BOOK-01"]
+phase = "OQ"
+expected = "Behaves as described in the steps."

@@ -11,7 +11,7 @@ import { patientsRouter } from './modules/patients/patients.routes';
 import { nursesRouter } from './modules/nurses/nurses.routes';
 import { agenciesRouter } from './modules/agencies/agencies.routes';
 import { servicesRouter } from './modules/services/services.routes';
-import { marketplaceRouter } from './modules/marketplace/marketplace.routes';
+import { platformRouter } from './modules/platform/platform.routes';
 import { documentsRouter } from './modules/documents/documents.routes';
 import { bookingsRouter } from './modules/bookings/bookings.routes';
 import { paymentsRouter } from './modules/payments/payments.routes';
@@ -21,7 +21,7 @@ import { healthRouter } from './modules/health/health.routes';
 export function createApp() {
   const app = express();
 
-  app.set('trust proxy', 1);
+  app.set('trust proxy', env.TRUST_PROXY);
   app.use(requestIdMiddleware);
   app.use(helmet());
   app.use(
@@ -49,7 +49,7 @@ export function createApp() {
   app.use('/api/v1/nurses', nursesRouter);
   app.use('/api/v1/agencies', agenciesRouter);
   app.use('/api/v1/services', servicesRouter);
-  app.use('/api/v1/marketplace', marketplaceRouter);
+  app.use('/api/v1/platform', platformRouter);
   app.use('/api/v1/documents', documentsRouter);
   app.use('/api/v1/bookings', bookingsRouter);
   app.use('/api/v1/payments', paymentsRouter);

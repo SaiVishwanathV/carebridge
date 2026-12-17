@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import { apiClient, parseProblemDetails } from '../../api/client';
 import { useAuthStore } from '../../stores/authStore';
@@ -10,6 +10,7 @@ import { Input } from '../../components/ui/Input';
 export function VerifyEmailPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const next = (useLocation().state as { next?: string } | null)?.next ?? '/';
   const { user, accessToken, setAuth } = useAuthStore();
 
   const [email, setEmail] = useState(searchParams.get('email') || user?.email || '');
@@ -22,8 +23,12 @@ export function VerifyEmailPage() {
 
   const tokenFromUrl = searchParams.get('token');
 
+  // The link token is single use, so send it once (StrictMode runs effects twice).
+  const sentToken = useRef<string | null>(null);
+
   useEffect(() => {
-    if (tokenFromUrl && email) {
+    if (tokenFromUrl && email && sentToken.current !== tokenFromUrl) {
+      sentToken.current = tokenFromUrl;
       setLoading(true);
       apiClient
         .post('/auth/verify-email', { email, token: tokenFromUrl })
@@ -108,7 +113,7 @@ export function VerifyEmailPage() {
               <ShieldCheck className="h-4 w-4 shrink-0" />
               <span>Email verification complete for {email || user?.email}.</span>
             </div>
-            <Button className="w-full" onClick={() => navigate('/')}>
+            <Button className="w-full" onClick={() => navigate(next)}>
               Continue to CareBridge
             </Button>
           </div>
@@ -148,8 +153,8 @@ export function VerifyEmailPage() {
             )}
 
             <p className="text-center text-xs text-slate-500">
-              <Link to="/login" className="text-brand-primary-600 hover:underline">
-                Back to Sign In
+              <Link to={accessToken ? next : '/login'} className="text-brand-primary-600 hover:underline">
+                {accessToken ? 'Skip for now' : 'Back to Sign In'}
               </Link>
             </p>
           </form>

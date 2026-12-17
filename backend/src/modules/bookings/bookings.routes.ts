@@ -11,16 +11,20 @@ import type {
 import { conflictError, forbiddenError, notFoundError, validationError } from '../../common/errors';
 import { requireAuth } from '../../common/middleware/auth';
 import { ADMIN_ROLES, requireRole } from '../../common/middleware/rbac';
+import { isUnavailableUser } from '../../common/unavailableUsers';
 import { validateBody, validateQuery } from '../../common/middleware/validate';
 import {
   AgencyModel,
   BOOKING_STATUSES,
   BookingModel,
   NurseProfileModel,
+  PaymentTransactionModel,
   ServiceCategoryModel,
   type BookingDocument,
 } from '../../models';
 import { recordAuditEvent } from '../audit/audit.service';
+import { enqueueBookingEvent } from '../notifications/bookingEvents';
+import { withNurseLock } from './nurseLock';
 
 export const bookingsRouter = Router();
 
@@ -32,7 +36,7 @@ const createBookingSchema = z.object({
   agencyId: z.string().trim().optional(),
   serviceCategoryId: z.string().trim().min(1, 'serviceCategoryId is required'),
   scheduledStart: z.coerce.date(),
-  durationHours: z.coerce.number().int().min(1).max(720),
+  durationHours: z.coerce.number().int().min(1).max(24),
   city: z.string().trim().min(1, 'city is required'),
   addressSummary: z.string().trim().min(1, 'addressSummary is required'),
   careRecipientName: z.string().trim().min(1, 'careRecipientName is required'),
@@ -159,6 +163,41 @@ async function findBookingOrThrow(rawBookingId: string | string[] | undefined): 
   return booking;
 }
 
+const OCCUPYING_STATUSES: BookingStatus[] = ['REQUESTED', 'ACCEPTED', 'ASSIGNED', 'IN_PROGRESS'];
+
+async function assertNurseIsFree(
+  nurseId: mongoose.Types.ObjectId,
+  start: Date,
+  durationHours: number,
+  excludeBookingId?: unknown,
+): Promise<void> {
+  const end = start.getTime() + durationHours * 3600_000;
+  const candidates = await BookingModel.find({
+    $or: [{ nurseId }, { assignedNurseId: nurseId }],
+    status: { $in: OCCUPYING_STATUSES },
+    scheduledStart: { $lt: new Date(end) },
+    ...(excludeBookingId ? { _id: { $ne: excludeBookingId } } : {}),
+  })
+    .select('scheduledStart durationHours')
+    .lean();
+  const clash = candidates.some(
+    (b) => b.scheduledStart.getTime() + b.durationHours * 3600_000 > start.getTime(),
+  );
+  if (clash) {
+    throw conflictError('BOOKING_SLOT_UNAVAILABLE', 'This nurse already has a booking during that time.');
+  }
+}
+
+async function refundIfPaid(booking: BookingDocument): Promise<void> {
+  if (booking.paymentStatus !== 'CAPTURED') return;
+  // Test mode: the refund is recorded only; no payment gateway is called.
+  booking.paymentStatus = 'REFUNDED';
+  await PaymentTransactionModel.updateMany(
+    { bookingId: booking._id, status: 'CAPTURED' },
+    { $set: { status: 'REFUNDED' } },
+  );
+}
+
 bookingsRouter.post(
   '/',
   requireRole('PATIENT'),
@@ -196,6 +235,17 @@ bookingsRouter.post(
         ]);
       }
 
+      if (body.scheduledStart.getTime() <= Date.now()) {
+        throw validationError([
+          {
+            field: 'scheduledStart',
+            location: 'body',
+            code: 'VALIDATION_ERROR',
+            message: 'scheduledStart cannot be in the past.',
+          },
+        ]);
+      }
+
       let nurseObjectId: mongoose.Types.ObjectId | null = null;
       let agencyObjectId: mongoose.Types.ObjectId | null = null;
       let providerHourlyRate = 0;
@@ -212,7 +262,7 @@ bookingsRouter.post(
           ]);
         }
         const nurse = await NurseProfileModel.findById(body.nurseId);
-        if (!nurse) {
+        if (!nurse || (await isUnavailableUser(nurse.userId))) {
           throw notFoundError('Nurse profile not found.');
         }
         if (nurse.verificationStatus !== 'VERIFIED') {
@@ -235,7 +285,7 @@ bookingsRouter.post(
           ]);
         }
         const agency = await AgencyModel.findById(body.agencyId);
-        if (!agency) {
+        if (!agency || (await isUnavailableUser(agency.ownerUserId))) {
           throw notFoundError('Agency not found.');
         }
         if (agency.verificationStatus !== 'VERIFIED') {
@@ -258,7 +308,7 @@ bookingsRouter.post(
       const platformFeeInr = Math.round(serviceRateInr * 0.1);
       const totalAmountInr = serviceRateInr + platformFeeInr;
 
-      const booking = await BookingModel.create({
+      const createBooking = () => BookingModel.create({
         bookingCode: generateBookingCode(),
         patientId: new mongoose.Types.ObjectId(auth.userId),
         providerType: body.providerType,
@@ -287,6 +337,15 @@ bookingsRouter.post(
           },
         ],
       });
+
+      const booking = nurseObjectId
+        ? await withNurseLock(nurseObjectId.toString(), async () => {
+            await assertNurseIsFree(nurseObjectId, body.scheduledStart, body.durationHours);
+            return createBooking();
+          })
+        : await createBooking();
+
+      await enqueueBookingEvent('booking.created', booking);
 
       await recordAuditEvent({
         actorId: auth.userId,
@@ -371,6 +430,43 @@ bookingsRouter.get(
   }
 );
 
+/** Weekly working hours and taken times for a nurse. Times only: no patient details. */
+bookingsRouter.get('/availability', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const nurseId = String(req.query.nurseId ?? '');
+    if (!mongoose.Types.ObjectId.isValid(nurseId)) {
+      throw validationError([
+        { field: 'nurseId', location: 'query', code: 'VALIDATION_ERROR', message: 'A valid nurseId is required.' },
+      ]);
+    }
+    const nurse = await NurseProfileModel.findById(nurseId).select('availabilitySlots isAvailable').lean();
+    if (!nurse) throw notFoundError('Nurse profile not found.');
+
+    const bookings = await BookingModel.find({
+      $or: [{ nurseId: nurse._id }, { assignedNurseId: nurse._id }],
+      status: { $in: OCCUPYING_STATUSES },
+      scheduledStart: { $gt: new Date(Date.now() - 31 * 24 * 3600_000) },
+    })
+      .select('scheduledStart durationHours')
+      .lean();
+
+    res.json({
+      isAvailable: nurse.isAvailable,
+      weeklyHours: (nurse.availabilitySlots ?? [])
+        .filter((slot) => slot.isActive)
+        .map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime })),
+      busy: bookings
+        .map((item) => ({
+          start: item.scheduledStart.toISOString(),
+          end: new Date(item.scheduledStart.getTime() + item.durationHours * 3600_000).toISOString(),
+        }))
+        .filter((range) => Date.parse(range.end) > Date.now()),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 bookingsRouter.get('/:bookingId', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const booking = await findBookingOrThrow(req.params.bookingId);
@@ -407,6 +503,8 @@ bookingsRouter.post(
         note: body?.note ?? 'Booking accepted by provider.',
       });
       await booking.save();
+
+      await enqueueBookingEvent('booking.accepted', booking);
 
       await recordAuditEvent({
         actorId: auth.userId,
@@ -446,6 +544,7 @@ bookingsRouter.post(
       const reason = body?.reason ?? body?.note ?? 'Booking rejected by provider.';
 
       booking.status = 'REJECTED';
+      await refundIfPaid(booking);
       booking.timeline.push({
         status: 'REJECTED',
         timestamp: new Date(),
@@ -453,6 +552,8 @@ bookingsRouter.post(
         note: reason,
       });
       await booking.save();
+
+      await enqueueBookingEvent('booking.rejected', booking);
 
       await recordAuditEvent({
         actorId: auth.userId,
@@ -501,7 +602,7 @@ bookingsRouter.post(
       }
 
       const nurse = await NurseProfileModel.findById(nurseId);
-      if (!nurse) {
+      if (!nurse || (await isUnavailableUser(nurse.userId))) {
         throw notFoundError('Nurse profile not found.');
       }
 
@@ -519,15 +620,25 @@ bookingsRouter.post(
         );
       }
 
-      booking.assignedNurseId = nurse._id as mongoose.Types.ObjectId;
-      booking.status = 'ASSIGNED';
-      booking.timeline.push({
-        status: 'ASSIGNED',
-        timestamp: new Date(),
-        actorRole: auth.role,
-        note: `Assigned nurse ${nurse._id.toString()}.`,
+      await withNurseLock(nurse._id.toString(), async () => {
+        await assertNurseIsFree(
+          nurse._id as mongoose.Types.ObjectId,
+          booking.scheduledStart,
+          booking.durationHours,
+          booking._id,
+        );
+
+        booking.assignedNurseId = nurse._id as mongoose.Types.ObjectId;
+        booking.status = 'ASSIGNED';
+        booking.timeline.push({
+          status: 'ASSIGNED',
+          timestamp: new Date(),
+          actorRole: auth.role,
+          note: `Assigned nurse ${nurse._id.toString()}.`,
+        });
+        await booking.save();
       });
-      await booking.save();
+      await enqueueBookingEvent('booking.assigned', booking);
 
       await recordAuditEvent({
         actorId: auth.userId,
@@ -560,6 +671,13 @@ bookingsRouter.post(
         throw conflictError(
           'INVALID_STATE_TRANSITION',
           `Cannot start booking in status ${booking.status}. Expected ACCEPTED or ASSIGNED.`
+        );
+      }
+
+      if (booking.paymentStatus !== 'CAPTURED') {
+        throw conflictError(
+          'INVALID_STATE_TRANSITION',
+          'Cannot start the visit until the patient has paid for this booking.'
         );
       }
 
@@ -659,6 +777,7 @@ bookingsRouter.post(
       const reason = body?.reason ?? body?.note ?? `Booking cancelled by ${auth.role}.`;
 
       booking.status = 'CANCELLED';
+      await refundIfPaid(booking);
       booking.timeline.push({
         status: 'CANCELLED',
         timestamp: new Date(),
@@ -666,6 +785,8 @@ bookingsRouter.post(
         note: reason,
       });
       await booking.save();
+
+      await enqueueBookingEvent('booking.cancelled', booking);
 
       await recordAuditEvent({
         actorId: auth.userId,

@@ -1,0 +1,50 @@
+# Rigel fake identity provider (dev and tests only).
+# Users and clients for the local OpenID Connect / OAuth 2 server started by
+# "Test services" in the desktop app or `rigel services up`.
+# Never put a real provider's client secret here: this file is meant for git.
+
+[settings]
+# Allow the implicit flow (response_type=token / id_token). Off: use code + PKCE.
+allow_implicit = false
+# Allow the resource owner password grant.
+allow_password_grant = false
+access_token_ttl = 3600
+id_token_ttl = 3600
+# Google preset: the `hd` claim (hosted domain) for users without their own.
+# hosted_domain = "example.test"
+# Base URL apps reach the server at, when not http://127.0.0.1:<port>
+# (for example http://host.docker.internal:4030).
+# public_url = "http://host.docker.internal:4030"
+
+[[clients]]
+id = "rigel-dev-client"
+# A fixed dev secret, labelled as such. It protects nothing.
+secret = "rigel-dev-secret"
+# Exact redirect URIs. Empty = any http://localhost / 127.0.0.1 / [::1] URI.
+redirect_uris = []
+post_logout_redirect_uris = []
+# public = true for SPAs and mobile apps (no secret; PKCE required).
+public = false
+
+[[users]]
+id = "alice"
+email = "alice@example.test"
+name = "Alice Admin"
+given_name = "Alice"
+family_name = "Admin"
+locale = "en"
+roles = ["admin"]
+groups = ["staff"]
+
+[[users]]
+id = "bob"
+email = "bob@example.test"
+name = "Bob User"
+given_name = "Bob"
+family_name = "User"
+locale = "en"
+roles = ["user"]
+groups = []
+# Extra claims, merged into ID tokens and UserInfo:
+# [users.claims]
+# "https://example.test/plan" = "pro"

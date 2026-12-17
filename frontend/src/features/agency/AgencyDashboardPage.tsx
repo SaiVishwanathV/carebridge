@@ -54,7 +54,7 @@ interface AgencyProfileSummary {
   agencyName?: string;
   name?: string;
   verificationStatus: VerificationStatus;
-  rejectionReason?: string | null;
+  verificationRemarks?: string | null;
   city?: string;
 }
 
@@ -118,7 +118,7 @@ function AgencyVerificationBanner({
               <Badge status="VERIFIED" />
             </div>
             <p className="mt-1 text-xs sm:text-sm text-emerald-800">
-              Your agency registration and clinical roster are verified for CareBridge marketplace bookings.
+              Your agency registration and clinical roster are verified for CareBridge platform bookings.
             </p>
           </div>
         </div>
@@ -324,7 +324,7 @@ export function AgencyDashboardPage() {
             <AgencyVerificationBanner
               agencyName={agencyDisplayName}
               status={kpis.verificationStatus}
-              rejectionReason={agency?.rejectionReason}
+              rejectionReason={agency?.verificationRemarks}
             />
 
             {/* 4 KPI Cards */}
@@ -384,7 +384,7 @@ export function AgencyDashboardPage() {
             {/* Split View: Pending Nurse Assignment */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Left: REQUESTED / ACCEPTED Agency Bookings */}
-              <section aria-label="Agency booking requests" className="lg:col-span-6">
+              <section id="bookings" aria-label="Agency booking requests" className="scroll-mt-20 lg:col-span-6">
                 <Card>
                   <CardHeader>
                     <div>

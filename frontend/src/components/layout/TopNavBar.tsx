@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { UserRole } from '@carebridge/shared-types';
 import { useAuthStore } from '../../stores/authStore';
+import { signOut } from '../../api/client';
 import { Button } from '../ui/Button';
 
 interface NavLinkItem {
@@ -20,7 +21,7 @@ interface NavLinkItem {
 }
 
 const PUBLIC_NAV_LINKS: NavLinkItem[] = [
-  { label: 'Marketplace', to: '/marketplace' },
+  { label: 'Platform', to: '/platform' },
   { label: 'Services', to: '/services' },
   { label: 'Agencies', to: '/agencies' },
 ];
@@ -53,7 +54,7 @@ function formatRoleLabel(role: UserRole): string {
 
 export function TopNavBar() {
   const navigate = useNavigate();
-  const { user, isAuthenticated, clearAuth } = useAuthStore();
+  const { user, isAuthenticated } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -78,8 +79,8 @@ export function TopNavBar() {
     };
   }, []);
 
-  const handleSignOut = () => {
-    clearAuth();
+  const handleSignOut = async () => {
+    await signOut();
     setUserMenuOpen(false);
     setMobileOpen(false);
     navigate('/login');
@@ -180,7 +181,7 @@ export function TopNavBar() {
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={handleSignOut}
+                      onClick={() => void handleSignOut()}
                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
                     >
                       <LogOut className="h-4 w-4" aria-hidden="true" />
@@ -270,7 +271,7 @@ export function TopNavBar() {
                   variant="outline"
                   size="sm"
                   fullWidth
-                  onClick={handleSignOut}
+                  onClick={() => void handleSignOut()}
                   leftIcon={<LogOut className="h-4 w-4" />}
                 >
                   Sign Out

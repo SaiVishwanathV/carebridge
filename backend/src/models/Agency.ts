@@ -9,6 +9,7 @@ export interface IAgency {
   gstin?: string;
   verificationStatus: VerificationStatus;
   verificationRemarks?: string;
+  description?: string;
   city: string;
   state: string;
   address: string;
@@ -55,6 +56,10 @@ const agencySchema = new Schema<AgencyDocument>(
       required: true,
     },
     verificationRemarks: {
+      type: String,
+      trim: true,
+    },
+    description: {
       type: String,
       trim: true,
     },

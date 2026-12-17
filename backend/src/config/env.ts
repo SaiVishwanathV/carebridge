@@ -10,6 +10,8 @@ const envSchema = z.object({
   MONGODB_URI: z.string().default('mongodb://localhost:27017/carebridge'),
   REDIS_URL: z.string().default('redis://localhost:6379'),
   RUSTFS_ENDPOINT: z.string().default('http://localhost:9000'),
+  // Address the browser uses for presigned URLs, when it differs from the server's (Docker).
+  RUSTFS_PUBLIC_ENDPOINT: z.string().optional(),
   RUSTFS_REGION: z.string().default('us-east-1'),
   RUSTFS_BUCKET: z.string().default('carebridge-private'),
   RUSTFS_ACCESS_KEY: z.string().default('carebridge_rustfs_key'),
@@ -24,6 +26,9 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   RAZORPAY_KEY_ID: z.string().default('rzp_test_placeholder'),
   RAZORPAY_KEY_SECRET: z.string().default('rzp_test_secret_placeholder'),
+  /** Number of reverse proxies in front of the API. 0 = ignore X-Forwarded-For. */
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  KAFKA_BROKERS: z.string().default('localhost:9092'),
   SMTP_HOST: z.string().default('127.0.0.1'),
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
   SMTP_SECURE: z

@@ -27,6 +27,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardDescription, CardHeader, CardTitle } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from '../../components/ui/StateViews';
 
 const NURSE_NAV_ITEMS: PortalNavItem[] = [
@@ -57,7 +58,7 @@ interface NurseProfileSummary {
   id: string;
   fullName?: string;
   verificationStatus: VerificationStatus;
-  rejectionReason?: string | null;
+  verificationRemarks?: string | null;
   registrationNumber?: string;
   councilName?: string;
   city?: string;
@@ -142,7 +143,7 @@ function VerificationBanner({
               <Badge status="VERIFIED" />
             </div>
             <p className="mt-1 text-xs sm:text-sm text-emerald-800">
-              Your INC/SNC credentials are verified. You are visible in the CareBridge marketplace and can accept home-care bookings.
+              Your INC/SNC credentials are verified. You are visible in the CareBridge platform and can accept home-care bookings.
             </p>
           </div>
         </div>
@@ -312,6 +313,7 @@ export function NurseDashboardPage() {
       const presignRes = await apiClient.post<PresignUploadResponse>(
         '/documents/presign-upload',
         {
+          entityType: 'NURSE',
           documentType: docType,
           fileName: selectedFile.name,
           contentType,
@@ -322,28 +324,21 @@ export function NurseDashboardPage() {
       const signedUrl = presignRes.data.uploadUrl ?? presignRes.data.url;
       const objectKey = presignRes.data.objectKey ?? presignRes.data.key;
 
-      let usedFallback = false;
-      if (signedUrl) {
-        try {
-          const putResponse = await fetch(signedUrl, {
-            method: 'PUT',
-            headers: {
-              'Content-Type': contentType,
-              ...(presignRes.data.headers ?? {}),
-            },
-            body: selectedFile,
-          });
-          if (!putResponse.ok) {
-            usedFallback = true;
-          }
-        } catch {
-          // Graceful fallback when RustFS signed URL is unreachable or blocked by local CORS
-          usedFallback = true;
-        }
+      if (!signedUrl) throw new Error('The server did not return an upload address.');
+      const putResponse = await fetch(signedUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': contentType,
+          ...(presignRes.data.headers ?? {}),
+        },
+        body: selectedFile,
+      });
+      if (!putResponse.ok) {
+        throw new Error(`File upload to storage failed (${putResponse.status}). Please try again.`);
       }
 
       const confirmRes = await apiClient.post<CredentialDocument>('/documents', {
-        documentId: presignRes.data.documentId,
+        entityType: 'NURSE',
         documentType: docType,
         fileName: selectedFile.name,
         contentType,
@@ -354,11 +349,10 @@ export function NurseDashboardPage() {
       setDocuments((prev) => [confirmRes.data, ...prev]);
       setSelectedFile(null);
       setFileInputKey((prev) => prev + 1);
-      setUploadSuccess(
-        usedFallback
-          ? 'Document metadata registered in your vault (storage upload fallback applied).'
-          : 'Document uploaded and encrypted in your private Credentials Vault.'
-      );
+      setUploadSuccess('Document uploaded to your private Credentials Vault.');
+      // The first upload moves the profile into the review queue.
+      const refreshed = await apiClient.get<NurseProfileSummary>('/nurses/me');
+      setProfile(refreshed.data);
     } catch (err) {
       setUploadError(parseProblemDetails(err));
     } finally {
@@ -390,7 +384,7 @@ export function NurseDashboardPage() {
             {profile && (
               <VerificationBanner
                 status={profile.verificationStatus}
-                rejectionReason={profile.rejectionReason}
+                rejectionReason={profile.verificationRemarks}
               />
             )}
 
@@ -430,7 +424,7 @@ export function NurseDashboardPage() {
             {/* Two-column main area */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Left: Incoming Booking Requests */}
-              <section aria-label="Incoming booking requests" className="lg:col-span-7 space-y-4">
+              <section id="bookings" aria-label="Incoming booking requests" className="scroll-mt-20 lg:col-span-7 space-y-4">
                 <Card>
                   <CardHeader>
                     <div>
@@ -567,7 +561,7 @@ export function NurseDashboardPage() {
               </section>
 
               {/* Right: Credential Documents (Private RustFS Vault) */}
-              <section aria-label="Credential documents vault" className="lg:col-span-5 space-y-4">
+              <section id="credentials" aria-label="Credential documents vault" className="scroll-mt-20 lg:col-span-5 space-y-4">
                 <Card>
                   <CardHeader>
                     <div>
@@ -579,26 +573,12 @@ export function NurseDashboardPage() {
                   </CardHeader>
 
                   <form onSubmit={handleDocumentUpload} className="space-y-4 border-b border-slate-200 pb-5">
-                    <div>
-                      <label
-                        htmlFor="nurse-doc-type"
-                        className="block text-sm font-medium text-slate-800 mb-1.5"
-                      >
-                        Document Type
-                      </label>
-                      <select
-                        id="nurse-doc-type"
-                        value={docType}
-                        onChange={(e) => setDocType(e.target.value)}
-                        className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#0E8492] focus:outline-none focus:ring-2 focus:ring-[#0E8492]/25"
-                      >
-                        {DOCUMENT_TYPE_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <Select
+                      label="Document Type"
+                      value={docType}
+                      onChange={setDocType}
+                      options={DOCUMENT_TYPE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+                    />
 
                     <Input
                       key={fileInputKey}

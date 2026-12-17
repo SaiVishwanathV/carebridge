@@ -6,6 +6,7 @@ import { ensureBucketExists } from './config/storage';
 import { verifyMailer } from './config/mailer';
 import { seedDatabase } from './db/seed/seed';
 import { logger } from './common/logger';
+import { startOutboxRelay } from './modules/notifications/outboxRelay';
 
 async function start() {
   await connectMongoDB();
@@ -26,9 +27,12 @@ async function start() {
     logger.info({ port: env.PORT }, 'CareBridge API server listening');
   });
 
+  const stopRelay = startOutboxRelay();
+
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Graceful shutdown initiated');
     server.close(async () => {
+      await stopRelay().catch(() => undefined);
       await disconnectMongoDB();
       await disconnectRedis();
       process.exit(0);

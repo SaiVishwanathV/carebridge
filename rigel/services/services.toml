@@ -1,0 +1,25 @@
+# Test services for this project (Rigel): the outside services the app under
+# test talks to in development. The desktop "Test services" panel and
+# `rigel services up` start the enabled ones. SMS and webhooks share [http].
+
+[mail]
+enabled = true
+port = 1025
+
+[sms]
+enabled = true
+
+[webhooks]
+enabled = true
+
+[http]
+port = 8025
+
+[oidc]
+enabled = false
+port = 4030
+preset = "google"
+
+[mock]
+enabled = false
+port = 4010

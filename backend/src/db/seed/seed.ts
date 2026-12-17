@@ -346,7 +346,7 @@ export async function seedDatabase(): Promise<void> {
     fullName: 'Meera Iyer, RN',
     phone: '+919855556688',
     password: 'NursePass123!',
-    role: 'AGENCY_STAFF',
+    role: 'INDEPENDENT_NURSE',
     status: 'ACTIVE',
     emailVerified: true,
   });
@@ -357,10 +357,21 @@ export async function seedDatabase(): Promise<void> {
     fullName: 'Rohit Das, RN',
     phone: '+919855556699',
     password: 'NursePass123!',
-    role: 'AGENCY_STAFF',
+    role: 'INDEPENDENT_NURSE',
     status: 'ACTIVE',
     emailVerified: true,
   });
+
+  // Earlier seeds made roster nurses AGENCY_STAFF, which gave them agency management screens.
+  const rosterIds = [rosterNurse1._id, rosterNurse2._id];
+  await UserModel.updateMany(
+    { _id: { $in: rosterIds }, role: 'AGENCY_STAFF' },
+    { $set: { role: 'INDEPENDENT_NURSE' } },
+  );
+  await AgencyModel.updateMany(
+    { ownerUserId: agencyOwnerUser._id },
+    { $pull: { staffUserIds: { $in: rosterIds } } },
+  );
 
   let agency = await AgencyModel.findOne({ ownerUserId: agencyOwnerUser._id });
   if (!agency) {
@@ -383,7 +394,7 @@ export async function seedDatabase(): Promise<void> {
         getCategoryId('icu-home-care'),
         getCategoryId('palliative-care'),
       ],
-      staffUserIds: [rosterNurse1._id, rosterNurse2._id],
+      staffUserIds: [],
       startingRateInr: 950,
       ratingAverage: 4.8,
       reviewCount: 62,

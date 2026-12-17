@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { NurseProfileModel, ServiceCategoryModel } from '../../models';
 import { requireAuth } from '../../common/middleware/auth';
 import { requireRole } from '../../common/middleware/rbac';
+import { invalidatePlatformCache } from '../../config/redis';
 import { validateBody } from '../../common/middleware/validate';
 import { forbiddenError, notFoundError, validationError } from '../../common/errors';
 
@@ -140,6 +141,7 @@ nursesRouter.patch(
     if (body.isAvailable !== undefined) nurse.isAvailable = body.isAvailable;
 
     await nurse.save();
+    await invalidatePlatformCache();
 
     res.json({
       data: {
@@ -230,6 +232,7 @@ nursesRouter.put(
 
     nurse.enabledServiceIds = objectIds;
     await nurse.save();
+    await invalidatePlatformCache();
 
     const populated = await NurseProfileModel.findById(nurse._id)
       .populate('enabledServiceIds', 'slug name description basePriceInr minPriceInr maxPriceInr isActive')
@@ -279,6 +282,7 @@ nursesRouter.put(
     }
     nurse.availabilitySlots = availabilitySlots;
     await nurse.save();
+    await invalidatePlatformCache();
 
     res.json({
       data: {

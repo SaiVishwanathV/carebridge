@@ -82,7 +82,7 @@ export function ForgotResetPasswordPage() {
                 ? 'You can now sign in with your new password.'
                 : step === 'request'
                   ? 'We will send a 6-digit reset code to your email.'
-                  : 'Check your MailHog inbox for the 6-digit code.'}
+                  : 'Check your email for the 6-digit code.'}
             </p>
           </div>
         </div>

@@ -3,6 +3,18 @@ import jwt from 'jsonwebtoken';
 import type { UserRole } from '@carebridge/shared-types';
 import { env } from '../../config/env';
 import { unauthorizedError } from '../errors';
+import mongoose from 'mongoose';
+import { SessionModel } from '../../models';
+
+/** A token is only as good as its session: logout and suspension revoke it immediately. */
+async function isSessionActive(sessionId: string): Promise<boolean> {
+  // Contract tests run without a database.
+  if (env.NODE_ENV === 'test' && mongoose.connection.readyState !== 1) return true;
+  if (!mongoose.isValidObjectId(sessionId)) return false;
+  return Boolean(
+    await SessionModel.exists({ _id: sessionId, revokedAt: null, expiresAt: { $gt: new Date() } }),
+  );
+}
 
 export interface AuthContext {
   userId: string;
@@ -31,7 +43,7 @@ export function extractBearerToken(req: Request): string | null {
   return null;
 }
 
-export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
+export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const token = extractBearerToken(req);
   if (!token) {
     next(unauthorizedError('AUTH_TOKEN_MISSING', 'Authorization token is required.'));
@@ -42,6 +54,10 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
     const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as jwt.JwtPayload & AuthContext;
     if (!decoded.userId || !decoded.role) {
       next(unauthorizedError('AUTH_TOKEN_INVALID', 'Invalid token payload.'));
+      return;
+    }
+    if (!(await isSessionActive(decoded.sessionId))) {
+      next(unauthorizedError('AUTH_SESSION_REVOKED', 'Session has been revoked or expired.'));
       return;
     }
     req.auth = {

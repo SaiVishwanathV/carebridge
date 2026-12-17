@@ -141,6 +141,9 @@ paymentsRouter.post(
           'You can only create payment orders for your own bookings.'
         );
       }
+      if (booking.status === 'CANCELLED' || booking.status === 'REJECTED') {
+        throw conflictError('INVALID_STATE_TRANSITION', `Cannot pay for a ${booking.status} booking.`);
+      }
       if (booking.paymentStatus === 'CAPTURED') {
         throw conflictError('RESOURCE_CONFLICT', 'Payment for this booking is already captured.');
       }
@@ -180,7 +183,7 @@ paymentsRouter.post(
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const auth = req.auth!;
-      const { bookingId, razorpayOrderId, razorpayPaymentId } = req.body as z.infer<
+      const { bookingId, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body as z.infer<
         typeof verifyPaymentSchema
       >;
 
@@ -218,6 +221,25 @@ paymentsRouter.post(
           transaction: toPaymentTransactionDTO(transaction),
         });
         return;
+      }
+
+      if (booking.status === 'CANCELLED' || booking.status === 'REJECTED') {
+        throw conflictError('INVALID_STATE_TRANSITION', `Cannot pay for a ${booking.status} booking.`);
+      }
+
+      // With placeholder keys payments are simulated. With real keys the signature must match.
+      if (!env.RAZORPAY_KEY_SECRET.includes('placeholder')) {
+        const expected = crypto
+          .createHmac('sha256', env.RAZORPAY_KEY_SECRET)
+          .update(`${razorpayOrderId}|${razorpayPaymentId ?? ''}`)
+          .digest('hex');
+        const given = Buffer.from(razorpaySignature ?? '');
+        if (
+          given.length !== expected.length ||
+          !crypto.timingSafeEqual(given, Buffer.from(expected))
+        ) {
+          throw forbiddenError('PAYMENT_SIGNATURE_INVALID', 'Payment signature verification failed.');
+        }
       }
 
       const resolvedPaymentId =

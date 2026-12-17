@@ -1,0 +1,50 @@
+name = "TC-AGY-01 · Complete the agency profile"
+seq = 3
+method = "PATCH"
+url = "{{base_url}}/agencies/me"
+
+[[headers]]
+key = "X-Forwarded-For"
+value = "10.{{oct}}.5.3"
+
+[[headers]]
+key = "Authorization"
+value = "Bearer {{a1_token}}"
+
+[body]
+type = "json"
+text = '''
+{"name":"QA Agency {{run}}","registrationNumber":"QA-AG-{{run}}","city":"QaCity{{run}}","state":"Karnataka"}
+'''
+
+[scripts.tests]
+lang = "python"
+code = '''
+R = rigel.response
+def v(k): return rigel.variables.get(k)
+def save(k, val): rigel.environment.set(k, val)
+def J(): return R.json()
+def mongo(c, f): return rigel.db.find("qa-mongo", c, f)
+def rget(k): return (rigel.db.get("qa-redis", k) or {}).get("value")
+def rttl(k):
+    rows = rigel.db.query("qa-redis", 'SELECT {"op":"ttl","target":"%s"}' % k)
+    rows = rows.get("rows", []) if isinstance(rows, dict) else rows
+    return int(rows[0]["value"])
+def mail(to, subject=None):
+    q = {"to": to}
+    if subject: q["subject"] = subject
+    return rigel.mail.wait_for(q, timeout=8000)
+def check(name, fn):
+    def _():
+        assert fn(), "status %s body %s" % (R.code, R.text()[:300])
+    rigel.test(name, _)
+
+check("HTTP status is 200", lambda: R.code in [200])
+save("a1_id", J()["data"]["id"])
+check("status PENDING_REVIEW", lambda: J()["data"]["verificationStatus"] == "PENDING_REVIEW")
+'''
+
+[validation]
+verifies = ["FR-AGY-01"]
+phase = "OQ"
+expected = "Complete the agency profile (HTTP 200)"

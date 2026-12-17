@@ -47,8 +47,10 @@ services:
       start_period: 10s
     networks:
       - data-net
+      # also on edge-net: data-net is internal, and browsers upload to port 9000 directly
+      - edge-net
 
-  backend:
+  backend: &backend
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -60,13 +62,17 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
-    environment:
-      NODE_ENV: ${NODE_ENV:-development}
+    environment: &backend-env
+      NODE_ENV: ${NODE_ENV:-production}
       PORT: 4000
+      # The API sits behind exactly one proxy (nginx)
+      TRUST_PROXY: 1
+      KAFKA_BROKERS: kafka:29092
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/carebridge}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       RUSTFS_ENDPOINT: ${RUSTFS_ENDPOINT:-http://rustfs:9000}
+      RUSTFS_PUBLIC_ENDPOINT: ${RUSTFS_PUBLIC_ENDPOINT:-http://localhost:9000}
       RUSTFS_REGION: ${RUSTFS_REGION:-us-east-1}
       RUSTFS_BUCKET: ${RUSTFS_BUCKET:-carebridge-private}
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-carebridge_rustfs_key}
@@ -78,7 +84,8 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-rzp_test_placeholder}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-rzp_test_secret_placeholder}
-      SMTP_HOST: ${SMTP_HOST:-mailhog}
+      # Development mail goes to Rigel's inbox on the host: `cd rigel && rigel services up --only mail`
+      SMTP_HOST: ${SMTP_HOST:-host.docker.internal}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_SECURE: ${SMTP_SECURE:-false}
       SMTP_IGNORE_TLS: ${SMTP_IGNORE_TLS:-true}
@@ -94,6 +101,49 @@ services:
     networks:
       - edge-net
       - data-net
+
+  notification-worker:
+    <<: *backend
+    command: ["node", "dist/worker.js"]
+    environment: *backend-env
+    healthcheck:
+      disable: true
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  kafka:
+    image: apache/kafka:3.9.0
+    restart: unless-stopped
+    ports:
+      # for running the API or worker outside Docker
+      - "127.0.0.1:9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: HOST://0.0.0.0:9092,DOCKER://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:9092,DOCKER://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,DOCKER:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      - data-net
+      - edge-net
 
   frontend:
     build:
@@ -120,20 +170,11 @@ services:
     networks:
       - edge-net
 
-  mailhog:
-    image: mailhog/mailhog:v1.0.1
-    restart: unless-stopped
-    ports:
-      - "1025:1025"
-      - "8025:8025"
-    networks:
-      - edge-net
-      - data-net
-
 volumes:
   mongodb_data:
   redis_data:
   rustfs_data:
+  kafka_data:
 
 networks:
   edge-net:

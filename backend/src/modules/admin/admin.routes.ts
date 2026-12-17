@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import type { PaginationMeta } from '@carebridge/shared-types';
 import { isMongoHealthy } from '../../config/database';
-import { isRedisHealthy } from '../../config/redis';
+import { invalidatePlatformCache, isRedisHealthy } from '../../config/redis';
 import { isRustFSHealthy } from '../../config/storage';
 import {
   conflictError,
@@ -289,6 +289,8 @@ adminRouter.patch(
     const previousStatus = user.status;
     user.status = body.status;
     await user.save();
+    // Search results are cached, so drop them for the change to show at once.
+    await invalidatePlatformCache();
 
     if (body.status === 'SUSPENDED') {
       const now = new Date();
@@ -386,6 +388,7 @@ adminRouter.post(
       nurse.verificationRemarks = body.remarks;
     }
     await nurse.save();
+    await invalidatePlatformCache();
 
     await DocumentObjectModel.updateMany(
       { entityType: 'NURSE', entityId: nurse._id },
@@ -474,6 +477,7 @@ adminRouter.post(
       agency.verificationRemarks = body.remarks;
     }
     await agency.save();
+    await invalidatePlatformCache();
 
     await DocumentObjectModel.updateMany(
       { entityType: 'AGENCY', entityId: agency._id },

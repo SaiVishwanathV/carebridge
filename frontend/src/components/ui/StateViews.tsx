@@ -210,6 +210,11 @@ export function ErrorBanner({
         <div className="flex-1 min-w-0">
           <h4 className="text-sm font-semibold text-red-900">{resolvedTitle}</h4>
           <p className="mt-1 text-sm text-red-800">{detail}</p>
+          {isProblem && error.code && (
+            <p className="mt-2 text-xs text-red-700">
+              Error code: <code className="font-mono bg-red-100 px-1.5 py-0.5 rounded">{error.code}</code>
+            </p>
+          )}
           {requestId && requestId !== 'unavailable' && (
             <p className="mt-2 text-xs text-red-700">
               Reference ID:{' '}
