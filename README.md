@@ -147,14 +147,12 @@ npm run seed
 
 ## Screenshots
 
-> Add screenshots when available.
-
 | Screen | Screenshot |
 |---|---|
-| Patient marketplace | `<!-- TODO: add screenshot -->` |
-| Booking workflow | `<!-- TODO: add screenshot -->` |
-| Nurse / agency dashboard | `<!-- TODO: add screenshot -->` |
-| Admin verification queue | `<!-- TODO: add screenshot -->` |
+| Patient marketplace | ![Patient Marketplace](docs/screenshots/marketplace.png) |
+| Booking workflow | ![Booking Workflow](docs/screenshots/booking-workflow.png) |
+| Nurse / agency dashboard | ![Nurse Dashboard](docs/screenshots/nurse-dashboard.png) |
+| Admin verification queue | ![Admin Verification Queue](docs/screenshots/admin-verification.png) |
 
 ## AI development experience (Code0)
 
