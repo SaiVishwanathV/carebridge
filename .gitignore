@@ -27,3 +27,6 @@ Thumbs.db
 coverage/
 playwright-report/
 test-results/
+
+# Local AI tool state
+.code0/
